@@ -633,5 +633,18 @@
   "Running": "执行中",
   "Pending": "等待执行",
   "TimedOut": "已超时",
-  "Canceled": "已取消"
+  "Canceled": "已取消",
+  "Node": "节点",
+  "Node Preflight": "节点预检",
+  "Run preflight again": "重新预检",
+  "Available Disk": "可用磁盘",
+  "TCP Ports": "TCP 端口",
+  "Passed": "通过",
+  "Warning": "警告",
+  "Unverified": "未验证",
+  "Not applicable": "不适用",
+  "The server did not return a node preflight report.": "服务端未返回节点预检报告。",
+  "Node preflight failed.": "节点预检失败。",
+  "I understand the preflight warnings and want to continue.": "我了解预检警告，仍要创建集群。",
+  "Cluster creation was blocked by node preflight.": "节点预检未通过，创建已阻止。"
 }

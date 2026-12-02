@@ -24,6 +24,7 @@ export default function Footer(props) {
     current,
     steps,
     isCreateQuickly,
+    submitDisabled,
     useTemplate,
     handle: {
       onClickCancel,
@@ -70,6 +71,7 @@ export default function Footer(props) {
         <Button
           type="primary"
           onClick={onClickSubmit}
+          disabled={submitDisabled}
           data-action="step-confirm"
         >
           {t('Confirm')}
