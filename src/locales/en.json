@@ -633,5 +633,18 @@
   "Running": "Running",
   "Pending": "Pending",
   "TimedOut": "TimedOut",
-  "Canceled": "Canceled"
+  "Canceled": "Canceled",
+  "Node": "Node",
+  "Node Preflight": "Node Preflight",
+  "Run preflight again": "Run preflight again",
+  "Available Disk": "Available Disk",
+  "TCP Ports": "TCP Ports",
+  "Passed": "Passed",
+  "Warning": "Warning",
+  "Unverified": "Unverified",
+  "Not applicable": "Not applicable",
+  "The server did not return a node preflight report.": "The server did not return a node preflight report.",
+  "Node preflight failed.": "Node preflight failed.",
+  "I understand the preflight warnings and want to continue.": "I understand the preflight warnings and want to continue.",
+  "Cluster creation was blocked by node preflight.": "Cluster creation was blocked by node preflight."
 }

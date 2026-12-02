@@ -37,6 +37,17 @@ export default class ClusterStore extends BaseStore {
   patchComponentsUrl = (cluster) =>
     `${this.apiVersion}/clusters/${cluster}/plugins`;
 
+  preflight = (data, signal) =>
+    request.post(`${this.getListUrl()}/preflight`, data, { signal });
+
+  createWithPreflight = (data, acceptWarnings) => {
+    if (!acceptWarnings) {
+      return this.create(data);
+    }
+    const url = `${this.getListUrl()}?acceptPreflightWarnings=true`;
+    return this.submitting(request.post(url, data));
+  };
+
   get nodeMapper() {
     return ObjectMapper.nodes || ((data) => data);
   }

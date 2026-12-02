@@ -14,6 +14,7 @@
  *  limitations under the License.
  */
 
+import React from 'react';
 import { StepAction } from 'containers/Action';
 import { get, omit, assign, filter } from 'lodash';
 import { observer } from 'mobx-react';
@@ -32,12 +33,12 @@ import Cluster from './Cluster';
 import Confirm from './Confirm';
 import Node from './Node';
 import Plugin from './Plugin';
+import Preflight from './Preflight';
 import Storage from './Storage';
 // eslint-disable-next-line no-unused-vars
 import styles from './index.less';
 
-@observer
-export default class Create extends StepAction {
+class Create extends StepAction {
   static id = 'create';
 
   static title = t('Create Cluster');
@@ -119,6 +120,93 @@ export default class Create extends StepAction {
     return t('Cluster {name} is installing.', { name: this.instanceName });
   }
 
+  get isConfirming() {
+    return this.state.current === this.steps.length - 1;
+  }
+
+  get currentPreflight() {
+    const { data, preflight } = this.state;
+    return preflight?.values === data ? preflight : {};
+  }
+
+  get submitDisabled() {
+    const { report, accepted } = this.currentPreflight;
+    return (
+      this.isSubmitting ||
+      (report?.status !== 'passed' &&
+        !(report?.status === 'warning' && accepted))
+    );
+  }
+
+  componentDidUpdate(prevProps, prevState) {
+    const { current, data } = this.state;
+    if (this.isConfirming) {
+      if (prevState.current !== current || prevState.data !== data) {
+        this.loadPreflight();
+      }
+    } else {
+      this.preflightRequest?.abort();
+    }
+  }
+
+  componentWillUnmount() {
+    this.preflightRequest?.abort();
+  }
+
+  loadPreflight = async () => {
+    this.preflightRequest?.abort();
+    const controller = new AbortController();
+    this.preflightRequest = controller;
+    const { data: values } = this.state;
+    this.setState({ preflight: { values, loading: true } });
+    try {
+      const report = await this.store.preflight(
+        this.buildCluster(values),
+        controller.signal
+      );
+      if (!report?.nodes?.length || !report.status) {
+        throw new Error(
+          t('The server did not return a node preflight report.')
+        );
+      }
+      if (!controller.signal.aborted) {
+        this.setState({ preflight: { values, report } });
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        this.setState({
+          preflight: {
+            values,
+            error:
+              error?.reason || error?.message || t('Node preflight failed.'),
+          },
+        });
+      }
+    }
+  };
+
+  acceptPreflightWarnings = (event) => {
+    const { checked: accepted } = event.target;
+    this.setState(({ preflight }) => ({
+      preflight: { ...preflight, accepted },
+    }));
+  };
+
+  renderForms() {
+    return (
+      <>
+        {this.isConfirming && (
+          <Preflight
+            result={this.currentPreflight}
+            onRetry={this.loadPreflight}
+            onAccept={this.acceptPreflightWarnings}
+          />
+        )}
+        {super.renderForms()}
+      </>
+    );
+  }
+
   getComponents = (values) => {
     const { plugins = {}, defaultStorage = '' } = values;
     const enabledComponents = [];
@@ -161,7 +249,7 @@ export default class Create extends StepAction {
     return encodeProperty(this.components, enabledComponents);
   };
 
-  onSubmit = (values) => {
+  buildCluster = (values) => {
     const {
       /* step1: Node config */
       region,
@@ -207,12 +295,20 @@ export default class Create extends StepAction {
       labels,
     } = values;
 
-    const isAfter24 = versionCompare('v1.24.0', kubernetesVersion) <= 0;
-    if (isAfter24) {
-      taints.forEach((item) => {
-        item.value.key = 'node-role.kubernetes.io/control-plane';
-      });
-    }
+    const nodeValues = {
+      ...values,
+      taints:
+        versionCompare('v1.24.0', kubernetesVersion) <= 0
+          ? taints.map((item) => ({
+              ...item,
+              value: {
+                ...item.value,
+                key: 'node-role.kubernetes.io/control-plane',
+              },
+            }))
+          : taints,
+    };
+    const nodes = formatNodesWithLabel(nodeValues);
 
     const isIPv4 = IPVersion === 'IPv4';
     const servicesCidr = isIPv4
@@ -241,7 +337,7 @@ export default class Create extends StepAction {
       : {};
 
     const offlineAnnotations = offline ? { 'kubeclipper.io/offline': '' } : {};
-    const params = {
+    return {
       kind: 'Cluster',
       apiVersion: 'core.kubeclipper.io/v1',
       metadata: {
@@ -266,8 +362,8 @@ export default class Create extends StepAction {
       certSANs: arrayInputValue(certSANs),
       externalCaCert: externalCA ? safeBtoa(externalCaCert) : '',
       externalCaKey: externalCA ? safeBtoa(externalCaKey) : '',
-      masters: formatNodesWithLabel(values).master,
-      workers: formatNodesWithLabel(values).worker || [],
+      masters: nodes.master,
+      workers: nodes.worker || [],
       imageRegistry,
       kubernetesVersion,
       containerRuntime: {
@@ -314,7 +410,25 @@ export default class Create extends StepAction {
       },
       addons: this.getComponents(values),
     };
+  };
 
-    return this.store.create(params);
+  onSubmit = async (values) => {
+    const { accepted = false } = this.currentPreflight;
+    try {
+      return await this.store.createWithPreflight(
+        this.buildCluster(values),
+        accepted
+      );
+    } catch (error) {
+      if (error?.data?.preflight && this.isConfirming) {
+        this.setState({
+          preflight: { values: this.state.data, report: error.data.preflight },
+        });
+        error.reason = t('Cluster creation was blocked by node preflight.');
+      }
+      throw error;
+    }
   };
 }
+
+export default observer(Create);

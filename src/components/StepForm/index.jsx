@@ -165,6 +165,10 @@ export default class BaseStepForm extends React.Component {
     return this.store?.isSubmitting || false;
   }
 
+  get submitDisabled() {
+    return false;
+  }
+
   get isLoading() {
     if (this.hasExtraProps && isEmpty(this.state.extra)) {
       return true;
@@ -314,6 +318,9 @@ export default class BaseStepForm extends React.Component {
   };
 
   onClickSubmit = () => {
+    if (this.submitDisabled) {
+      return;
+    }
     if (!this.hasConfirmStep) {
       this.currentRef.current.checkFormInput((values) => {
         this.updateData(values, this.onOk);
@@ -361,6 +368,7 @@ export default class BaseStepForm extends React.Component {
             steps={this.steps}
             handle={this.stepHandle}
             isCreateQuickly={this.isCreateQuickly}
+            submitDisabled={this.submitDisabled}
             useTemplate={data?.useTemplate}
           />
         </Spin>
