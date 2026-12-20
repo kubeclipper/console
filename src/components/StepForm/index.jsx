@@ -232,14 +232,13 @@ export default class BaseStepForm extends React.Component {
   };
 
   updateData = (values, callback) => {
-    const { data } = this.state;
     this.setState(
-      {
+      ({ data }) => ({
         data: {
           ...data,
           ...values,
         },
-      },
+      }),
       () => {
         callback?.();
       }
@@ -286,41 +285,38 @@ export default class BaseStepForm extends React.Component {
   onClickNextForAsync = async () => {
     const { isFormRender, checkFormRenderInput, checkFormInputForAsync } =
       this.currentRefInstance;
+    const { isError, values } = isFormRender
+      ? await checkFormRenderInput()
+      : { values: await checkFormInputForAsync() };
+    if (isError) return false;
 
-    if (isFormRender) {
-      const { isError, values } = await checkFormRenderInput();
-      if (isError) {
-        return Promise.reject(isError);
-      } else {
-        await this.updateData(values);
-        await this.setState((prev) => ({ current: prev.current + 1 }));
-        return Promise.resolve();
-      }
-    } else {
-      try {
-        const values = await checkFormInputForAsync();
-        await this.updateData(values);
-
-        await this.setState((prev) => ({ current: prev.current + 1 }));
-      } catch (err) {
-        return Promise.reject(err);
-      }
-    }
+    await new Promise((resolve) =>
+      this.setState(
+        ({ current, data }) => ({
+          current: current + 1,
+          data: { ...data, ...values },
+        }),
+        resolve
+      )
+    );
+    return true;
   };
 
   onClickCreateQuickly = async () => {
-    const lastLength = this.steps.length - 1 - this.state.current;
-    for (let i = 0; i < lastLength; i++) {
-      // eslint-disable-next-line no-await-in-loop
-      const result = await this.onClickNextForAsync();
-      if (result) break;
+    try {
+      while (this.state.current < this.steps.length - 1) {
+        // eslint-disable-next-line no-await-in-loop
+        if (!(await this.onClickNextForAsync())) return;
+      }
+    } catch (error) {
+      if (!error.errorFields?.length) {
+        Notify.error(error.reason || error.message || this.errorText);
+      }
     }
   };
 
   onClickSubmit = () => {
-    if (this.submitDisabled) {
-      return;
-    }
+    if (this.submitDisabled) return;
     if (!this.hasConfirmStep) {
       this.currentRef.current.checkFormInput((values) => {
         this.updateData(values, this.onOk);
@@ -340,7 +336,7 @@ export default class BaseStepForm extends React.Component {
 
   renderForms() {
     const Component = this.currentComponent;
-    const { data } = this.state;
+    const { data, current } = this.state;
 
     return (
       <div className={classnames(styles.form, 'form')}>
@@ -351,6 +347,7 @@ export default class BaseStepForm extends React.Component {
           goStep={this.goStep}
           match={this.match}
           location={this.location}
+          {...this.steps[current].props}
         />
       </div>
     );

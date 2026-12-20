@@ -15,10 +15,10 @@
  */
 import React from 'react';
 import { observer } from 'mobx-react';
-import { toJS } from 'mobx';
 import { ModalAction } from 'containers/Action';
 import { rootStore } from 'stores';
 import styles from './index.less';
+import { registryAddress } from 'utils/registry';
 import {
   versionCompare,
   versionCross,
@@ -47,22 +47,24 @@ export default class Upgrade extends ModalAction {
   }
 
   initDefaultValue = async () => {
-    const { offline, imageRegistry } = this.item;
     this.setState({
-      offline,
-      targetVersions: this.getMetaVersion(offline),
-      imageRegistry,
+      targetVersions: this.getMetaVersion(),
     });
     this.updateDefaultValue();
   };
 
   get defaultValue() {
-    const { offline, imageRegistry = '' } = this.state;
-    const versions = this.getMetaVersion(offline);
+    const { imageRegistry = '' } = this.item;
+    const registry = (this.registryStore.list.data || []).find(
+      ({ name }) => name === imageRegistry
+    );
+    const versions = this.getMetaVersion();
     return {
-      offline,
       version: versions[0]?.value,
-      imageRegistry,
+      singleNodeMaintenance: false,
+      imageRegistry: registry
+        ? `${registry.name} (${registryAddress(registry)})`
+        : imageRegistry,
     };
   }
 
@@ -83,19 +85,6 @@ export default class Upgrade extends ModalAction {
       type: 'info',
     };
   }
-
-  handleImgType = async (offline) => {
-    const versions = this.getMetaVersion(offline);
-    const imageRegistry = '';
-
-    await this.setState({
-      offline,
-      imageRegistry,
-      targetVersions: versions,
-      version: versions?.[0]?.value,
-    });
-    this.updateDefaultValue();
-  };
 
   async getVersion() {
     await this.store.fetchVersion({ limit: -1 });
@@ -120,11 +109,10 @@ export default class Upgrade extends ModalAction {
         !isDisableByProviderType(item, ['kubeadm'])
     );
 
-  getMetaVersion(offline) {
-    const versionTitle = offline ? 'offlineVersion' : 'onlineVersion';
+  getMetaVersion() {
     const { kubernetesVersion: currentVersion } = this.item;
 
-    const data = this.store[versionTitle].filter(
+    const data = this.store.versions.filter(
       ({ version }) => versionCompare(currentVersion, version) < 0
     );
     return (data || []).map(({ version }) => ({
@@ -133,44 +121,17 @@ export default class Upgrade extends ModalAction {
     }));
   }
 
-  get registryOptions() {
-    return toJS(this.registryStore.list.data || []).map(
-      ({ name, host, scheme }) => ({
-        value: name,
-        label: `${name} (${scheme}://${host})`,
-      })
-    );
-  }
-
-  get isOffLine() {
-    const { offline } = this.state;
-    return offline === true;
+  get isSingleNode() {
+    const { masters, workers } = this.item;
+    return masters?.length === 1 && !workers?.length;
   }
 
   get formItems() {
     return [
       {
-        name: 'offline',
-        label: t('Image Type'),
-        type: 'radio',
-        optionType: 'default',
-        options: [
-          {
-            label: t('Online'),
-            value: false,
-          },
-          {
-            label: t('Offline'),
-            value: true,
-          },
-        ],
-        tip: t('TIP_CLUSTER_IMAGE_TYPE_DESC'),
-        onChange: this.handleImgType,
-      },
-      {
         name: 'version',
         label: t('Target Version'),
-        type: this.isOffLine ? 'select' : 'select-input',
+        type: 'select',
         options: this.state.targetVersions,
         rules: [
           {
@@ -196,13 +157,31 @@ export default class Upgrade extends ModalAction {
       {
         name: 'imageRegistry',
         label: t('Image Registry'),
-        type: 'select',
-        options: this.registryOptions,
-        hidden: !this.isOffLine,
+        type: 'label',
         tip: t(
-          'Optionally select a configured Registry resource. If none is selected, offline installation loads packaged images on each node.'
+          'Used to pull container images for Kubernetes, Calico and other components.'
         ),
       },
+      ...(this.isSingleNode
+        ? [
+            {
+              name: 'singleNodeMaintenance',
+              label: t('Single-node maintenance'),
+              type: 'check',
+              content: t(
+                'Allow downtime and Pod deletion during the upgrade, even when disruption budgets would block it.'
+              ),
+              rules: [
+                {
+                  validator: (_, confirmed) =>
+                    confirmed
+                      ? Promise.resolve()
+                      : Promise.reject(t('Confirm single-node maintenance.')),
+                },
+              ],
+            },
+          ]
+        : []),
     ];
   }
 
@@ -223,7 +202,11 @@ export default class Upgrade extends ModalAction {
     return this.props.item.name;
   }
 
-  onSubmit = (values) => this.store.upgrade(values, { cluster: this.cluster });
+  onSubmit = ({ version, singleNodeMaintenance }) =>
+    this.store.upgrade(
+      { version, ...(this.isSingleNode ? { singleNodeMaintenance } : {}) },
+      { cluster: this.cluster }
+    );
 
   successCallback = () => this.store.fetchList({ cluster: this.cluster });
 }

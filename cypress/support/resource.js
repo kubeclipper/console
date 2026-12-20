@@ -14,31 +14,6 @@
  *  limitations under the License.
  */
 
-// 快速创建集群
-Cypress.Commands.add('createClusterQuick', (clusterName) => {
-  cy.visitPage('/cluster');
-
-  cy.clickHeaderButton(0);
-
-  const uuid = Cypress._.random(0, 1e6);
-  const name = clusterName || `e2e.cluster.name${uuid}`;
-
-  // cluster name
-  cy.get('[name="name"]').clear().type(name).blur();
-  cy.formSelect('region', 'default');
-  // select node
-  cy.waitTransferList();
-  cy.formMultiTransfer('nodes', 0);
-
-  // next step
-  cy.clickStepActionNextButton('step-next');
-  cy.wait(1000);
-  cy.clickStepActionNextButton('step-quick');
-  cy.clickStepActionNextButton('step-confirm');
-  // check status
-  cy.wait(2000).tableSearchText(name).waitStatusSuccess();
-});
-
 // 删除集群
 Cypress.Commands.add('deleteCluster', (clusterName) => {
   cy.visitPage('/cluster');

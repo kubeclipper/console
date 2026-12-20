@@ -92,10 +92,10 @@ export default function MagicInput(props) {
     tagRef.current = _tags;
   }
 
-  const inputRef = React.createRef();
+  const inputRef = useRef(null);
   const initialState = {
     isFocus: false,
-    inputValue: false,
+    inputValue: '',
     tags: _tags,
     currentFilter: null,
     optionClear: false,
@@ -108,6 +108,7 @@ export default function MagicInput(props) {
       case 'clearAll':
         return {
           ...state,
+          inputValue: '',
           isFocus: false,
           tags: [],
           currentFilter: null,
@@ -283,13 +284,13 @@ export default function MagicInput(props) {
     const { keyCode } = e;
     // BackSpace / Delete
     if (keyCode === 8 || keyCode === 46) {
-      const { value } = inputRef.current.state;
+      const { value } = e.currentTarget;
       if (currentFilter && isEmpty(value)) {
         dispatch({
           type: 'clearCurrentFilter',
         });
       } else if (tags.length > 0 && isEmpty(value)) {
-        this.handleTagClose(tags[tags.length - 1].filter.name);
+        handleTagClose(tags[tags.length - 1].filter.name);
       }
     }
   };
@@ -322,19 +323,12 @@ export default function MagicInput(props) {
     );
   };
 
-  const clearInputValue = () => {
-    inputRef.current.setState({
-      value: '',
-    });
-  };
-
   const renderClose = () => {
     if (!isFocus) {
       return null;
     }
 
     const clearAll = () => {
-      clearInputValue();
       dispatch({ type: 'clearAll' });
     };
 
@@ -471,7 +465,6 @@ export default function MagicInput(props) {
       value,
       filter: currentFilter || filterParams.find((it) => !it.options),
     };
-    clearInputValue();
     const newTags = tags.filter((it) => it.filter.name !== newTag.filter.name);
     newTags.push(newTag);
     dispatch({
@@ -547,6 +540,7 @@ export default function MagicInput(props) {
           <Input
             className={styles.input}
             ref={inputRef}
+            value={inputValue}
             autoFocus={isFocus}
             placeholder={placeholder}
             onChange={handleInputChange}

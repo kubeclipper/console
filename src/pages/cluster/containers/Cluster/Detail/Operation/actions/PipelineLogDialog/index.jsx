@@ -28,6 +28,8 @@ import RightLogContent from './RightLogContent';
 import LeftSteps from './LeftSteps';
 import styles from './index.less';
 
+const readError = (error) => error?.reason || error?.message || t('Request failed');
+
 export default class PipelineLog extends ViewAction {
   static id = 'viewlog';
 
@@ -47,7 +49,6 @@ export default class PipelineLog extends ViewAction {
     super(props);
 
     this.state = { ...this.state, operationError: '', taskError: '' };
-    this.disposed = false;
     this.store = rootStore.operationStore;
 
     this.store.reset();
@@ -57,6 +58,8 @@ export default class PipelineLog extends ViewAction {
     this.refreshing = false;
     this.disposer = null;
     this.manuallySelectedStepID = null;
+    this.disposed = false;
+    this.readVersion = 0;
   }
 
   componentDidMount() {
@@ -68,6 +71,7 @@ export default class PipelineLog extends ViewAction {
 
   componentWillUnmount() {
     this.disposed = true;
+    this.readVersion += 1;
     this.store.list.silent = false;
     this.websocket.close();
     this.disposer?.();
@@ -91,7 +95,6 @@ export default class PipelineLog extends ViewAction {
         message = toJS(message);
         const types = ['ADDED', 'MODIFIED', 'DELETED'];
         if (types.includes(message.type)) {
-          this.setState({ operationError: '' });
           this.updateOperation(message.object);
         }
       }
@@ -99,40 +102,42 @@ export default class PipelineLog extends ViewAction {
   };
 
   loadOperation = async () => {
+    const version = ++this.readVersion;
     try {
       const operation = await request.get(
         `${APIVERSION.operations}/operations/${encodeURIComponent(
           this.item.name
         )}`
       );
-      if (this.disposed) return;
-      this.setState({ operationError: '' });
+      if (this.disposed || version !== this.readVersion) return;
       await this.updateOperation(operation);
     } catch (error) {
-      if (!this.disposed)
-        this.setState({
-          operationError: error?.reason || error?.message || 'Request failed',
-        });
+      if (this.isCurrentRead(version)) {
+        this.setState({ operationError: readError(error) });
+      }
     }
   };
 
   refreshTasks = async () => {
     if (!this.rawOperation || this.refreshing || this.disposed) return;
+
     this.refreshing = true;
+    const operation = this.rawOperation;
+    const version = this.readVersion;
     try {
-      const operation = this.rawOperation;
       const tasks = await this.fetchTasks(operation);
-      if (this.disposed || this.rawOperation !== operation) return;
+      if (this.disposed || version !== this.readVersion) return;
       await this.updateOperation(operation, tasks);
     } catch (error) {
-      if (!this.disposed)
-        this.setState({
-          taskError: error?.reason || error?.message || 'Request failed',
-        });
+      if (this.isCurrentRead(version)) {
+        this.setState({ taskError: readError(error) });
+      }
     } finally {
       this.refreshing = false;
     }
   };
+
+  isCurrentRead = (version) => !this.disposed && this.readVersion === version;
 
   fetchTasks = async (operation) => {
     const uid = operation?.metadata?.uid;
@@ -148,6 +153,8 @@ export default class PipelineLog extends ViewAction {
   updateOperation = async (operation, tasks) => {
     if (!operation || this.disposed) return;
 
+    const version = ++this.readVersion;
+
     if (
       this.rawOperation?.metadata?.uid &&
       this.rawOperation.metadata.uid !== operation.metadata?.uid
@@ -155,18 +162,23 @@ export default class PipelineLog extends ViewAction {
       this.manuallySelectedStepID = null;
     }
     this.rawOperation = operation;
+    if (!tasks && this.state.operationError) {
+      this.setState({ operationError: '' });
+    }
+
     let operationTasks;
     try {
       operationTasks = tasks || (await this.fetchTasks(operation));
     } catch (error) {
-      if (!this.disposed)
-        this.setState({
-          taskError: error?.reason || error?.message || 'Request failed',
-        });
+      if (this.isCurrentRead(version)) {
+        this.setState({ taskError: readError(error) });
+      }
       return;
     }
-    if (this.disposed || this.rawOperation !== operation) return;
-    this.setState({ taskError: '' });
+    if (!this.isCurrentRead(version)) return;
+    if (this.state.taskError) {
+      this.setState({ taskError: '' });
+    }
     const result = ObjectMapper.operations(operation, operationTasks);
     const { operationSteps } = result;
 
@@ -208,7 +220,6 @@ export default class PipelineLog extends ViewAction {
       {this.state.operationError && (
         <Alert
           type="error"
-          showIcon
           message={t('Operation read failed')}
           description={this.state.operationError}
           action={<Button onClick={this.loadOperation}>{t('Retry')}</Button>}
@@ -217,8 +228,7 @@ export default class PipelineLog extends ViewAction {
       {this.state.taskError && (
         <Alert
           type="error"
-          showIcon
-          message={t('Task read failed; current content is preserved')}
+          message={t('Task read failed')}
           description={this.state.taskError}
           action={<Button onClick={this.refreshTasks}>{t('Retry')}</Button>}
         />

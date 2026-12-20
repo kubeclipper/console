@@ -15,14 +15,13 @@
  */
 
 import React, { useEffect, useRef, useMemo } from 'react';
-import classNames from 'classnames';
 import {
   CaretRightOutlined,
   CaretDownOutlined,
   CheckCircleFilled,
   CloseCircleFilled,
 } from '@ant-design/icons';
-import { Spin, Button } from 'antd';
+import { Alert, Button, Spin } from 'antd';
 import { observer } from 'mobx-react';
 import styles from './index.less';
 import { useRootStore } from 'stores';
@@ -30,15 +29,33 @@ import LogStore from 'stores/log';
 import { formatSeconds } from 'utils';
 import { useInterval } from 'hooks';
 
-function LogItemContent({ isExpand, isLoading, logdata }) {
-  if (!isExpand) return null;
+function LogItemContent({ isExpand, isLoading, logdata, logError }) {
+  const output = useRef(null);
+  const follow = useRef(true);
+
+  useEffect(() => {
+    if (!isExpand) follow.current = true;
+    const element = output.current;
+    if (element && follow.current) element.scrollTop = element.scrollHeight;
+  }, [isExpand, logdata]);
+
+  const onScroll = ({ currentTarget }) => {
+    const { scrollHeight, scrollTop, clientHeight } = currentTarget;
+    follow.current = scrollHeight - scrollTop - clientHeight <= 1;
+  };
+
+  if (!isExpand || (logError && !logdata)) return null;
   return (
     <div className={styles['log-output']}>
       <div className={styles['log-output-title']}>{t('Execution logs')}</div>
       {isLoading && !logdata ? (
         <Spin className={styles['spin-center']} />
       ) : (
-        <pre className={styles['log-item-content']}>
+        <pre
+          ref={output}
+          className={styles['log-item-content']}
+          onScroll={onScroll}
+        >
           {logdata || t('No log output yet')}
         </pre>
       )}
@@ -54,8 +71,9 @@ const LogItem = observer((props) => {
     runtime,
     nodes,
     index,
-    message,
     reason,
+    message,
+    previousAttempt,
   } = props;
   const initiallyExpanded = useRef(index === 0);
 
@@ -65,21 +83,12 @@ const LogItem = observer((props) => {
   logStore.isStepFinished = taskFinished;
   const {
     logdata,
+    logError,
     isExpand,
     isLoading,
     cumulativeSize,
     isStepFinished,
-    error,
   } = logStore;
-
-  const stateIcons = (errIgnore, status) => {
-    if (status === 'Succeeded') {
-      return <CheckCircleFilled style={{ color: '#57E39B' }} />;
-    } else if (['Failed', 'TimedOut', 'Canceled'].includes(status)) {
-      return <CloseCircleFilled style={{ color: '#EB354D' }} />;
-    }
-    return '';
-  };
 
   const params = {
     taskName,
@@ -87,29 +96,19 @@ const LogItem = observer((props) => {
   };
 
   useEffect(() => {
-    if (initiallyExpanded.current) logStore.isExpand = true;
+    if (initiallyExpanded.current && taskName) logStore.isExpand = true;
     return () => logStore.logReset();
-  }, [taskName, logStore]);
+  }, [logStore, taskName]);
 
   useEffect(() => {
     if (logStore.isExpand && taskName) {
-      const fn = async () => {
-        await logStore.fetchStepLog({
-          taskName,
-          offset: logStore.cumulativeSize,
-        });
-      };
-
-      fn();
+      logStore.fetchStepLog({ taskName, offset: logStore.cumulativeSize });
     }
-  }, [taskName, nodeStatus, index, logStore]);
+  }, [taskName, nodeStatus, logStore]);
 
   useInterval(
     () => {
-      const fn = async () => {
-        await logStore.fetchStepLog(params);
-      };
-      fn();
+      logStore.fetchStepLog(params);
     },
     isExpand && !isStepFinished && taskName ? 2000 : null
   );
@@ -117,15 +116,26 @@ const LogItem = observer((props) => {
   const toggleExpand = async () => {
     if (!taskName) return;
 
-    logStore.isExpand = !isExpand;
     if (!isExpand) {
-      logStore.getStepLog(params);
+      logStore.isExpand = true;
+      await logStore.getStepLog(params);
     } else {
       logStore.logReset();
+      logStore.isExpand = false;
     }
   };
 
   const failed = ['Failed', 'TimedOut', 'Canceled'].includes(nodeStatus);
+  const failureTitles = {
+    Canceled: 'Task canceled',
+    TimedOut: 'Task timed out',
+  };
+  const readableReason =
+    reason === 'OperationDeadlineExceededBeforeStart'
+      ? t('Operation timed out before this task started')
+      : reason;
+  const detail =
+    message !== reason && message !== readableReason ? message : '';
   const statusClass = failed
     ? 'status-failed'
     : nodeStatus === 'Succeeded'
@@ -138,51 +148,56 @@ const LogItem = observer((props) => {
         type="button"
         className={styles.LogItem__title}
         onClick={toggleExpand}
+        disabled={!taskName}
         aria-expanded={isExpand}
       >
         <span className={styles['node-heading']}>
           {isExpand ? <CaretDownOutlined /> : <CaretRightOutlined />}
           <strong>{nodes.ipv4 || nodes.id}</strong>
-          {nodes.ipv4 && (
-            <span className={styles['node-id']} title={nodes.id}>
-              {nodes.id}
-            </span>
+          {nodes.ipv4 && nodes.id !== nodes.ipv4 && (
+            <span className={styles['node-id']}>{nodes.id}</span>
           )}
         </span>
         <span className={styles.logitem_status}>
-          <span
-            className={classNames(styles['status-badge'], styles[statusClass])}
-          >
-            {stateIcons(false, nodeStatus)} {t(nodeStatus)}
+          {failed && previousAttempt && <span>{t('Previous attempt')}</span>}
+          <span className={styles[statusClass]}>
+            {failed && <CloseCircleFilled />}
+            {nodeStatus === 'Succeeded' && <CheckCircleFilled />}
+            {t(nodeStatus)}
           </span>
           {runtime && <span className={styles.runtime}>{runtime}</span>}
         </span>
       </button>
-      {(message || reason) && (
-        <div role="alert" className={styles['log-item-error']}>
-          <div className={styles['error-heading']}>
-            <CloseCircleFilled />{' '}
-            {t(failed ? 'Execution failed' : 'Task message')}
-          </div>
-          <pre>{message || reason}</pre>
+      {(readableReason || detail) && (
+        <div
+          className={failed ? styles.failure : styles.progress}
+          role={failed ? 'alert' : undefined}
+        >
+          {failed && (
+            <strong>
+              {t(failureTitles[nodeStatus] || 'Task execution failed')}
+            </strong>
+          )}
+          {readableReason && <code>{readableReason}</code>}
+          {detail && <span>{detail}</span>}
         </div>
       )}
-      {error && (
-        <div role="alert" className={styles['log-read-error']}>
-          <span>
-            {t('Log read failed; current content is preserved')}: {error}
-          </span>
-          <Button
-            type="link"
-            size="small"
-            onClick={() => logStore.getStepLog(params)}
-          >
-            {t('Retry loading logs')}
-          </Button>
-        </div>
+      {logError && (
+        <Alert
+          type="warning"
+          showIcon
+          message={t('Failed to load task logs')}
+          description={logError}
+          action={
+            <Button size="small" onClick={() => logStore.getStepLog(params)}>
+              {t('Retry loading logs')}
+            </Button>
+          }
+        />
       )}
       <LogItemContent
         isExpand={isExpand}
+        logError={logError}
         logdata={logdata}
         isLoading={isLoading}
       />
@@ -204,18 +219,22 @@ function RightLogContent() {
           const taskStatus = statuses[index] || {};
           const taskName = taskStatus.taskName || item.taskName;
           const storeKey =
+            taskStatus.taskUID ||
             taskName ||
-            `${item.uid || item.name || item.id || 'node'}-${index}`;
+            `${currentNodesByStep.stepID}-${
+              item.uid || item.name || item.id || 'node'
+            }-${index}`;
           if (!logStores.current.has(storeKey)) {
             logStores.current.set(storeKey, new LogStore());
           }
           return (
             <LogItem
-              key={index}
+              key={storeKey}
               logStore={logStores.current.get(storeKey)}
               nodeStatus={taskStatus.status || 'Pending'}
-              message={taskStatus.message}
               reason={taskStatus.reason}
+              message={taskStatus.message}
+              previousAttempt={taskStatus.previousAttempt}
               taskName={taskName}
               runtime={
                 taskStatus.startAt

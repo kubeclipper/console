@@ -45,11 +45,9 @@ Cypress.Cookies.defaults({
 // Alternatively you can use CommonJS syntax:
 // require('./commands')
 
-Cypress.on(
-  'uncaught:exception',
-  // eslint-disable-next-line no-unused-vars
-  (err, runnable) =>
-    // returning false here prevents Cypress from
-    // failing the test
-    false
-);
+Cypress.on('uncaught:exception', (error) => {
+  if (error.message.includes('ResizeObserver loop limit exceeded')) {
+    return false;
+  }
+  return undefined;
+});

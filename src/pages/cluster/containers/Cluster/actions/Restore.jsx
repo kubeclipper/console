@@ -123,7 +123,7 @@ export default class Index extends ModalAction {
   }
 
   onSubmit = async (values) => {
-    const backupName = get(values, 'backup.data[0].name');
+    const backupName = get(values, 'backup.selectedRows[0].name');
 
     const data = {
       useBackupName: backupName,

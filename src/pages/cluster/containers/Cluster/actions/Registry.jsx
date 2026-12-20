@@ -27,7 +27,7 @@ class Registry extends ModalAction {
   init() {
     this.store = rootStore.clusterStore;
     this.registryStore = rootStore.registryStore;
-    this.getRegistry();
+    this.registryStore.fetchList({ limit: -1 });
   }
 
   static id = 'cluster-registry';
@@ -58,28 +58,14 @@ class Registry extends ModalAction {
     });
   }
 
-  async getRegistry() {
-    await this.registryStore.fetchList({
-      limit: -1,
-    });
-
-    this.updateDefaultValue();
-  }
-
   get defaultValue() {
     const { name } = this.item;
     const defaultRegistry = get(this.item, 'containerRuntime.registries') ?? [];
 
-    const registries = defaultRegistry.map((it, index) => {
-      const existItem = this.registryData.find(
-        (r) => it.registryRef === r.name
-      );
-
-      return {
-        value: existItem?.host,
-        index,
-      };
-    });
+    const registries = defaultRegistry.map(({ registryRef }, index) => ({
+      value: registryRef,
+      index,
+    }));
 
     return {
       name,
@@ -94,8 +80,16 @@ class Registry extends ModalAction {
   get registryOptions() {
     return this.registryData.map(({ host, name }) => ({
       label: `${host} (${name})`,
-      value: host,
+      value: name,
     }));
+  }
+
+  resolveRegistry(value) {
+    const registries = this.registryData;
+    return (
+      registries.find(({ name }) => name === value) ||
+      registries.find(({ host }) => host === value)
+    );
   }
 
   get formItems() {
@@ -111,10 +105,9 @@ class Registry extends ModalAction {
         type: 'array-input',
         itemComponent: SelectWithInput,
         options: this.registryOptions,
-        validator: (_, value = []) => {
-          const invalid = value.some(
-            ({ value: host }) =>
-              !this.registryData.some((registry) => registry.host === host)
+        validator: (_, entries = []) => {
+          const invalid = entries.some(
+            ({ value }) => !this.resolveRegistry(value)
           );
           return invalid
             ? Promise.reject(t('Please select a Registry resource'))
@@ -129,7 +122,7 @@ class Registry extends ModalAction {
     const formTemplate = this.item._originData;
 
     const newRegistries = registries.map(({ value }) => ({
-      registryRef: this.registryData.find(({ host }) => host === value).name,
+      registryRef: this.resolveRegistry(value).name,
     }));
 
     set(formTemplate, 'containerRuntime.registries', newRegistries);

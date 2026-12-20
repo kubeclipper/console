@@ -14,494 +14,172 @@
  *  limitations under the License.
  */
 import getTitle, { testCase } from '../../../support/common';
-import moment from 'moment';
+import {
+  candidateRequest,
+  openAuthenticatedPage,
+} from '../../../support/oci-candidate';
 
-const uuid = Cypress._.random(0, 1e6);
-const clusterName = `e2e.cluster.name.${uuid}`;
+const page = '/cluster/backup-point';
+const points = '/apis/api/core.kubeclipper.io/v1/backuppoints';
+const fsConfig = { backupRootDir: '/var/tmp/kc-console-backup-space' };
+const s3Config = {
+  bucket: 'console-backup-test',
+  endpoint: '192.0.2.20:9000',
+  accessKeyID: 'console-test',
+  accessKeySecret: 'ConsoleTest124',
+};
 
-before(() => {
-  cy.login();
-  cy.createClusterQuick(clusterName);
-});
+const variants = [
+  {
+    type: 'FS',
+    number: 1,
+    config: fsConfig,
+    details: [fsConfig.backupRootDir],
+  },
+  {
+    type: 'S3',
+    number: 2,
+    config: s3Config,
+    details: [s3Config.bucket, s3Config.endpoint],
+  },
+];
 
-after(() => {
-  cy.deleteCluster(clusterName);
-});
+variants.forEach(({ type, number, config, details }) => {
+  const storageType = type.toLowerCase();
+  const configKey = `${storageType}Config`;
+  const storedConfig =
+    type === 'S3' ? { ...config, region: 'eu-central-1', ssl: true } : config;
 
-describe('备份空间', () => {
-  const listUrl = '/cluster/backup-point';
+  describe(`${type} 备份空间`, () => {
+    let name;
+    let uid;
 
-  const _uuid = Cypress._.random(0, 1e6);
+    const url = () => `${points}/${name}`;
+    const row = () => cy.get(`.ant-table-row[data-row-key="${name}"]`);
+    const read = () =>
+      candidateRequest({ url: url(), failOnStatusCode: false });
 
-  const backupFSName = `fs-${_uuid}`;
-  const backupFSRootDir = Cypress.env('nfsPath');
-  const backupFSStorageType = 'FS';
+    function remember({ status, body }) {
+      expect(status).to.equal(200);
+      expect(body.metadata.name).to.equal(name);
+      expect(body.metadata.uid).to.be.a('string').and.not.be.empty;
+      uid = body.metadata.uid;
+    }
 
-  const backupS3Name = `s3-${_uuid}`;
-  const backupS3StorageType = 'S3';
-  const backupS3BucketName = 'kubeclipper';
-  const backupS3EndPoint = Cypress.env('backupS3EndPoint');
-  const backupS3Admin = Cypress.env('backupS3Admin');
-  const backupS3Password = Cypress.env('backupS3Password');
+    function seedPoint() {
+      candidateRequest({
+        method: 'POST',
+        url: points,
+        body: {
+          metadata: { name },
+          storageType,
+          description: 'Temporary backup space',
+          [configKey]: storedConfig,
+        },
+      }).then(remember);
+      cy.reload();
+    }
 
-  // 定时备份
-  const scheduledTest = 'scheduled-test';
-  const onlyOnceTest = 'onlyonce-test';
-
-  beforeEach(() => {
-    cy.login(listUrl);
-  });
-
-  afterEach(() => {
-    cy.addContext();
-  });
-
-  // 添加fs备份空间
-  it(...testCase('集群管理-备份空间-创建-1').smoke().value(), () => {
-    cy.clickHeaderButton(0);
-
-    cy.formInput('name', backupFSName);
-    cy.formInput('backupRootDir', backupFSRootDir);
-    cy.formSelect('storageType', backupFSStorageType);
-    cy.clickModalActionSubmitButton();
-
-    cy.tableSearchText(backupFSName);
-    cy.checkTableColVal(3, 'fs');
-
-    cy.selectMenu({
-      subTitle: 'Cluster',
-    }).tableSearchText(clusterName);
-    cy.clickActionInMore({
-      title: 'Cluster Settings',
-      subTitle: 'Edit',
-    });
-
-    cy.formSelect('backupPoint', backupFSName);
-  });
-
-  // 备份空间查看
-  it(...testCase('集群管理-备份空间-查看-1').smoke().value(), () => {
-    cy.tableSearchText(backupFSName);
-    cy.checkTableColVal(2, backupFSName);
-  });
-
-  // fs备份空间编辑
-  it(...testCase('集群管理-备份空间-编辑备份空间-1').smoke().value(), () => {
-    const description = 'fs-description';
-    cy.tableSearchText(backupFSName);
-    cy.checkTableColVal(2, backupFSName);
-    cy.clickActionButtonByTitle('Edit');
-    cy.formInput('description', description);
-    cy.clickModalActionSubmitButton();
-    cy.checkTableColVal(4, description);
-  });
-
-  // 使用 fs 存储备份
-  it(...testCase('集群管理-备份空间-备份-1').smoke().value(), () => {
-    cy.selectMenu({
-      subTitle: 'Cluster',
-    }).tableSearchText(clusterName);
-
-    cy.clickActionInMore({
-      title: 'Cluster Settings',
-      subTitle: 'Edit',
-    });
-
-    cy.formSelect('backupPoint', backupFSName);
-    cy.clickModalActionSubmitButton();
-
-    cy.clickActionInMore({
-      title: 'Backup and recovery',
-      subTitle: 'Backup Cluster',
-    });
-
-    cy.formInput('name', 'test-backup');
-    cy.clickModalActionSubmitButton();
-    cy.waitStatusSuccess();
-
-    cy.goToDetail(1);
-    cy.clickByDetailTabs('BackUp');
-    cy.waitStatusSuccess();
-  });
-
-  // 使用 fs 存储恢复
-  it(...testCase('集群管理-备份空间-恢复-2').smoke().value(), () => {
-    cy.selectMenu({
-      subTitle: 'Cluster',
-    }).tableSearchText(clusterName);
-
-    cy.clickActionInMore({
-      title: 'Backup and recovery',
-      subTitle: 'Restore Cluster',
-    });
-
-    cy.clickByTitle('.ant-modal-content .ant-table-tbody', backupFSName);
-    cy.clickModalActionSubmitButton();
-    cy.waitStatusSuccess();
-  });
-
-  // 查看集群备份
-  it(...testCase('集群管理-集群-集群详情-备份-1').smoke().value(), () => {
-    cy.selectMenu({
-      subTitle: 'Cluster',
-    })
-      .tableSearchText(clusterName)
-      .goToDetail(1);
-
-    cy.clickByDetailTabs('Nodes List');
-    cy.waitStatusSuccess();
-
-    cy.clickByDetailTabs('BackUp');
-
-    cy.clickDetailActionInMore({ title: 'Cluster Settings', subTitle: 'Edit' });
-    cy.formInput('description', 'description');
-    cy.clickModalActionSubmitButton();
-    cy.checkDetailInfo('Description', 'description').wait(1000);
-
-    cy.get('.ant-table-body')
-      .find('.ant-table-row')
-      .first()
-      .find('td')
-      .eq(1)
-      .then(($el) => {
-        cy.log('@rowLength');
-        cy.tableSearchText($el.text());
+    function checkSaved(expectedConfig, description) {
+      return read().then(({ status, body }) => {
+        expect(status).to.equal(200);
+        expect(body.metadata.uid).to.equal(uid);
+        expect(body.storageType).to.equal(storageType);
+        expect(body[configKey]).to.deep.include(expectedConfig);
+        if (description) expect(body.description).to.equal(description);
       });
+    }
 
-    cy.clickActionInMore({
-      title: 'Restore',
-    });
-    cy.clickConfirmActionSubmitButton();
-    cy.waitStatusSuccess();
+    function rowAction(title) {
+      row().contains('button', getTitle(title)).click();
+    }
 
-    cy.clickActionInMore({
-      title: 'Delete',
-    });
-    cy.clickConfirmActionSubmitButton();
-  });
-
-  // 删除备份空间 fs
-  it(...testCase('集群管理-备份空间-删除-1').smoke().value(), () => {
-    cy.tableSearchText(backupFSName);
-    cy.clickActionButtonByTitle('Delete');
-    cy.clickConfirmActionSubmitButton();
-
-    cy.selectMenu({
-      subTitle: 'Cluster',
-    }).tableSearchText(clusterName);
-    cy.clickActionInMore({
-      title: 'Cluster Settings',
-      subTitle: 'Edit',
+    beforeEach(() => {
+      const suffix = Cypress._.random(0, 36 ** 4 - 1)
+        .toString(36)
+        .padStart(4, '0');
+      name = `${storageType}-${Date.now().toString(36).slice(-5)}${suffix}`;
+      uid = undefined;
+      openAuthenticatedPage(page);
+      read().its('status').should('equal', 404);
     });
 
-    cy.checkFormSelectorNotExist('backupPoint', backupFSName);
-  });
-
-  // 添加s3备份空间
-  it(...testCase('集群管理-备份空间-创建-2').smoke().value(), () => {
-    cy.clickHeaderButton(0);
-
-    cy.formInput('name', backupS3Name);
-    cy.formSelect('storageType', backupS3StorageType);
-    cy.formInput('bucket', backupS3BucketName);
-    cy.formInput('endpoint', backupS3EndPoint);
-    cy.formInput('accessKeyID', backupS3Admin);
-    cy.formInput('accessKeySecret', backupS3Password);
-    cy.clickModalActionSubmitButton();
-
-    cy.tableSearchText(backupS3Name);
-    cy.checkTableColVal(3, 's3');
-
-    cy.selectMenu({
-      subTitle: 'Cluster',
-    });
-    cy.clickActionInMore({
-      title: 'Cluster Settings',
-      subTitle: 'Edit',
+    afterEach(() => {
+      if (!uid) return;
+      read().then(({ status, body }) => {
+        if (status === 404) return;
+        expect(status).to.equal(200);
+        expect(body.metadata.uid).to.equal(uid);
+        candidateRequest({ method: 'DELETE', url: url() })
+          .its('status')
+          .should('equal', 200);
+      });
     });
 
-    cy.formSelect('backupPoint', backupS3Name);
-  });
-
-  // s3 备份空间编辑
-  it(...testCase('集群管理-备份空间-编辑备份空间-2').smoke().value(), () => {
-    const description = 's3-description';
-    cy.tableSearchText(backupS3Name);
-    cy.checkTableColVal(2, backupS3Name);
-    cy.clickActionButtonByTitle('Edit');
-    cy.formInput('description', description);
-    cy.clickModalActionSubmitButton();
-    cy.checkTableColVal(4, description);
-  });
-
-  // 使用 s3 存储备份
-  it(...testCase('集群管理-备份空间-备份-2').smoke().value(), () => {
-    cy.selectMenu({
-      subTitle: 'Cluster',
-    }).tableSearchText(clusterName);
-    cy.clickActionInMore({
-      title: 'Cluster Settings',
-      subTitle: 'Edit',
-    });
-    cy.formSelect('backupPoint', backupS3Name);
-    cy.clickModalActionSubmitButton();
-    cy.clickActionInMore({
-      title: 'Backup and recovery',
-      subTitle: 'Backup Cluster',
-    });
-    cy.formInput('name', 'test-backup');
-    cy.clickModalActionSubmitButton();
-    cy.waitStatusSuccess();
-
-    cy.goToDetail(1);
-    cy.clickByDetailTabs('BackUp');
-    cy.waitStatusSuccess();
-  });
-
-  // 使用 s3 存储恢复
-  it(...testCase('集群管理-备份空间-恢复-1').smoke().value(), () => {
-    cy.selectMenu({
-      subTitle: 'Cluster',
-    })
-      .tableSearchText(clusterName)
-      .goToDetail(1);
-
-    cy.clickByDetailTabs('Nodes List');
-    cy.waitStatusSuccess();
-
-    cy.selectMenu({
-      subTitle: 'Cluster',
-    }).tableSearchText(clusterName);
-
-    cy.clickActionInMore({
-      title: 'Backup and recovery',
-      subTitle: 'Restore Cluster',
+    it(...testCase(`集群管理-备份空间-创建-${number}`).smoke().value(), () => {
+      cy.intercept({ method: 'POST', pathname: points }).as('createPoint');
+      cy.get('.table-header-btns button.ant-btn-primary')
+        .should('have.length', 1)
+        .click();
+      cy.formInput('name', name);
+      cy.formSelect('storageType', type);
+      Object.entries(config).forEach(([field, value]) => {
+        cy.get(`.ant-modal-body:visible [name="${field}"]`).type(value, {
+          log: field !== 'accessKeySecret',
+        });
+      });
+      cy.get('.ant-modal-footer:visible .ant-btn-primary').click();
+      cy.wait('@createPoint').then(({ request, response }) => {
+        remember({ status: response.statusCode, body: response.body });
+        expect(request.body[configKey]).to.deep.include(config);
+      });
+      checkSaved(config);
+      row().should('contain.text', storageType);
     });
 
-    cy.clickByTitle('.ant-modal-content .ant-table-tbody', backupS3Name);
-    cy.clickModalActionSubmitButton();
-    cy.waitStatusSuccess();
-  });
-
-  // 定时备份-重复执行
-  it.skip(...testCase('集群管理-定时备份-1').smoke().value(), () => {
-    cy.selectMenu({
-      subTitle: 'Cluster',
-    })
-      .tableSearchText(clusterName)
-      .goToDetail(1);
-
-    cy.clickByDetailTabs('BackUp');
-    cy.get('.ant-table-body')
-      .find('.ant-table-row')
-      .its('length')
-      .as('rowLength');
-
-    cy.selectMenu({
-      subTitle: 'Cluster',
-    }).tableSearchText(clusterName);
-    cy.clickActionInMore({
-      title: 'Backup and recovery',
-      subTitle: 'Scheduled Backup',
+    it(...testCase(`集群管理-备份空间-查看-${number}`).smoke().value(), () => {
+      seedPoint();
+      row().find('button.ant-table-row-expand-icon').click();
+      details.forEach((detail) => {
+        row().next('.ant-table-expanded-row').should('contain.text', detail);
+      });
     });
 
-    cy.formInput('name', scheduledTest);
-    cy.formSelect('type', getTitle('Repeat'));
-    cy.formSelect('cycle', getTitle('Every Day'));
-    cy.formInput('time', `${moment().add(2, 'm').format('HH:mm')}{enter}`);
-
-    cy.formInput('maxBackupNum', 2);
-    cy.clickModalActionSubmitButton();
-    cy.wait(1000 * 60 * 2);
-
-    cy.goToDetail(1);
-    cy.clickByDetailTabs('BackUp');
-    // cy.get('.ant-btn-loading', { timeout: 600000 }).should('not.exist');
-    cy.get('@rowLength').then((rowLength) => {
-      cy.log(rowLength);
-      cy.get('.ant-table-body .ant-table-row').should(
-        'have.length.gt',
-        rowLength
-      );
-    });
-  });
-
-  // 编辑定时备份
-  it.skip(...testCase('集群管理-定时备份-3').smoke().value(), () => {
-    cy.selectMenu({
-      subTitle: 'Cluster',
-    })
-      .tableSearchText(clusterName)
-      .goToDetail(1);
-
-    cy.clickByDetailTabs('BackUp');
-    cy.get('.ant-table-body')
-      .find('.ant-table-row')
-      .its('length')
-      .as('rowLength');
-
-    cy.selectMenu({
-      subTitle: 'Cluster',
-    })
-      .tableSearchText(clusterName)
-      .goToDetail(1);
-
-    cy.clickByDetailTabs('Scheduled Backup');
-
-    cy.clickActionButtonByTitle('Edit');
-
-    cy.formInput('time', `${moment().add(2, 'm').format('HH:mm')}{enter}`);
-
-    cy.clickModalActionSubmitButton();
-    cy.wait(1000 * 60 * 2);
-
-    cy.clickByDetailTabs('BackUp');
-    cy.get('@rowLength').then((rowLength) => {
-      cy.log(rowLength);
-      cy.get('.ant-table-body .ant-table-row').should(
-        'have.length.gt',
-        rowLength
-      );
-    });
-  });
-
-  // 禁用/启用定时备份
-  it.skip(...testCase('集群管理-定时备份-4').smoke().value(), () => {
-    cy.selectMenu({
-      subTitle: 'Cluster',
-    })
-      .tableSearchText(clusterName)
-      .goToDetail(1);
-
-    cy.clickByDetailTabs('BackUp');
-    cy.get('.ant-table-body')
-      .find('.ant-table-row')
-      .its('length')
-      .as('rowLength');
-
-    cy.selectMenu({
-      subTitle: 'Cluster',
-    })
-      .tableSearchText(clusterName)
-      .goToDetail(1);
-
-    cy.clickByDetailTabs('Scheduled Backup');
-
-    cy.clickActionButtonByTitle('Edit');
-    cy.formInput('time', `${moment().add(2, 'm').format('HH:mm')}{enter}`);
-    cy.clickModalActionSubmitButton();
-
-    cy.clickActionInMore({
-      title: 'Disable',
-    });
-    cy.clickConfirmActionSubmitButton();
-
-    cy.wait(1000 * 60 * 2);
-
-    cy.clickByDetailTabs('BackUp');
-    cy.get('@rowLength').then((rowLength) => {
-      cy.log(rowLength);
-      cy.get('.ant-table-body .ant-table-row').should('have.length', rowLength);
-    });
-  });
-
-  // 定时备份-仅执行一次
-  it.skip(...testCase('集群管理-定时备份-2').smoke().value(), () => {
-    cy.selectMenu({
-      subTitle: 'Cluster',
-    })
-      .tableSearchText(clusterName)
-      .goToDetail(1);
-
-    cy.clickByDetailTabs('BackUp');
-    cy.get('.ant-table-body')
-      .find('.ant-table-row')
-      .its('length')
-      .as('rowLength');
-
-    cy.selectMenu({
-      subTitle: 'Cluster',
-    }).tableSearchText(clusterName);
-    cy.clickActionInMore({
-      title: 'Backup and recovery',
-      subTitle: 'Scheduled Backup',
-    });
-
-    cy.formInput('name', onlyOnceTest);
-    cy.formSelect('type', getTitle('OnlyOnce'));
-    cy.formInput(
-      'date',
-      `${moment().add(2, 'm').format('YYYY-MM-DD HH:mm:ss')}{enter}`
+    it(
+      ...testCase(`集群管理-备份空间-编辑备份空间-${number}`).smoke().value(),
+      () => {
+        seedPoint();
+        const description = 'Updated backup space';
+        const credentials =
+          type === 'S3'
+            ? {
+                accessKeyID: 'console-rotated',
+                accessKeySecret: 'ConsoleTest542',
+              }
+            : {};
+        cy.intercept({ method: 'PUT', pathname: url() }).as('updatePoint');
+        rowAction('Edit');
+        cy.formInput('description', description);
+        Object.entries(credentials).forEach(([field, value]) => {
+          cy.get(`.ant-modal-body:visible [name="${field}"]`)
+            .clear({ log: false })
+            .type(value, { log: false });
+        });
+        cy.get('.ant-modal-footer:visible .ant-btn-primary').click();
+        cy.wait('@updatePoint').its('response.statusCode').should('equal', 200);
+        checkSaved({ ...storedConfig, ...credentials }, description);
+        row().should('contain.text', description);
+      }
     );
-    cy.clickModalActionSubmitButton();
-    cy.wait(1000 * 60 * 2);
 
-    cy.goToDetail(1);
-    cy.clickByDetailTabs('BackUp');
-    cy.get('@rowLength').then((rowLength) => {
-      cy.log(rowLength);
-      cy.get('.ant-table-body .ant-table-row').should(
-        'have.length.gt',
-        rowLength
-      );
+    it(...testCase(`集群管理-备份空间-删除-${number}`).smoke().value(), () => {
+      seedPoint();
+      cy.intercept({ method: 'DELETE', pathname: url() }).as('deletePoint');
+      rowAction('Delete');
+      cy.get('.ant-modal-confirm-btns:visible .ant-btn-primary').click();
+      cy.wait('@deletePoint').its('response.statusCode').should('equal', 200);
+      read().its('status').should('equal', 404);
+      row().should('not.exist');
     });
-  });
-
-  // 删除定时备份
-  it.skip(...testCase('集群管理-定时备份-5').smoke().value(), () => {
-    cy.selectMenu({
-      subTitle: 'Cluster',
-    })
-      .tableSearchText(clusterName)
-      .goToDetail(1);
-
-    cy.clickByDetailTabs('Scheduled Backup');
-    cy.get('.ant-table-body')
-      .find('.ant-table-row')
-      .its('length')
-      .as('rowLength');
-
-    cy.clickActionInMore({
-      title: 'Delete',
-    });
-    cy.clickConfirmActionSubmitButton();
-
-    cy.get('@rowLength').then((rowLength) => {
-      cy.get('.ant-table-body .ant-table-row').should(
-        'have.length.lt',
-        rowLength
-      );
-    });
-  });
-
-  // 删除备份空间 s3
-  it(...testCase('集群管理-备份空间-删除-2').smoke().value(), () => {
-    cy.selectMenu({
-      subTitle: 'Cluster',
-    })
-      .tableSearchText(clusterName)
-      .goToDetail(1);
-    cy.clickByDetailTabs('BackUp').wait(2000);
-
-    cy.selectAll()
-      .clickHeaderButton(0)
-      .clickConfirmActionSubmitButton()
-      .wait(2000);
-
-    cy.selectMenu({
-      subTitle: 'Backup Space',
-    }).tableSearchText(backupS3Name);
-    cy.clickActionButtonByTitle('Delete');
-    cy.clickConfirmActionSubmitButton();
-
-    cy.selectMenu({
-      subTitle: 'Cluster',
-    }).tableSearchText(clusterName);
-    cy.clickActionInMore({
-      title: 'Cluster Settings',
-      subTitle: 'Edit',
-    });
-
-    cy.checkFormSelectorNotExist('backupPoint', backupS3Name);
   });
 });

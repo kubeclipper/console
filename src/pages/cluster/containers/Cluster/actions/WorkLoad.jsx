@@ -5,7 +5,12 @@ import cookie from 'utils/cookie';
 export default class LinkLog extends LinkAction {
   static allowed() {
     const { env: { ADD_WORKLOAD = '' } = {} } = process.env;
-    return Promise.resolve(ADD_WORKLOAD);
+    const module = 'clusters';
+    return Promise.resolve(
+      ADD_WORKLOAD &&
+        (globals.hasPermission({ module, action: 'access' }) ||
+          globals.hasPermission({ module, action: 'edit' }))
+    );
   }
 
   static title = t('WorkLoad');
@@ -15,6 +20,4 @@ export default class LinkLog extends LinkAction {
     cookie.setItem('region_id', item.name);
     return `/kube/node/nodes`;
   }
-
-  policy = true;
 }

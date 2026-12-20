@@ -38,21 +38,19 @@ function BaseLayout(props) {
   const [state, setState] = useReducer(reducer, initialState);
 
   useEffect(() => {
-    rootStore.fetchComponents();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => {
     if (!rootStore.user) {
       const user = getLocalStorageItem('user');
 
       if (!user) {
         rootStore.gotoLoginPage(window.location.pathname);
+        return;
       }
 
-      user && rootStore.updateUser(user);
+      rootStore.updateUser(user);
     }
 
+    rootStore.fetchComponents();
+    rootStore.getConfigs().catch(() => {});
     const user = toJS(rootStore.user);
 
     if (user && (!user?.globalrole || !user?.globalRules)) {

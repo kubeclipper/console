@@ -100,14 +100,13 @@ function filterComponents(array, filters) {
 const ClusterMapper = (item) => {
   const { metadata, networking } = item;
   const STORAGES = ['nfs-csi', 'ceph-csi', 'cinder'];
-  const PLUGINS = ['kubesphere', 'metallb'];
+  const PLUGINS = ['kubesphere'];
 
   const components = Object.fromEntries(
     item.addons?.map((c) => [c.name, c.config]) || []
   );
   const { masters, workers = [], nodes = [] } = item;
   const mastersByIp = intersectionBy(nodes, masters, 'id');
-  const offline = has(metadata.annotations, 'kubeclipper.io/offline');
   const isDualStack = get(networking, 'ipFamily') === 'IPv4+IPv6';
   const [podIPv4CIDR, podIPv6CIDR] = get(networking, 'pods.cidrBlocks');
   const [serviceSubnet, serviceSubnetV6] = get(
@@ -126,7 +125,6 @@ const ClusterMapper = (item) => {
     licenseExpirationTime,
     nodeList: [...masters, ...workers],
     mastersByIp,
-    offline,
     isDualStack,
     podIPv4CIDR,
     podIPv6CIDR,
@@ -163,7 +161,6 @@ const ClusterTemplateMapper = (item) => {
   );
   const isDualStack = get(config, 'networking.ipFamily') === 'IPv4+IPv6';
 
-  const offline = has(config.metadata, 'annotations["kubeclipper.io/offline"]');
   const description = get(
     config.metadata,
     'annotations["kubeclipper.io/description"]'
@@ -186,7 +183,6 @@ const ClusterTemplateMapper = (item) => {
   const externalCaCert = get(config, 'externalCaCert');
 
   return {
-    offline,
     description,
     externalIP,
     backupPoint,
@@ -233,13 +229,14 @@ const operationTerminalPhases = ['Succeeded', 'Failed', 'TimedOut', 'Canceled'];
 
 const taskStatusByPhase = (phase) => phase || 'Pending';
 
-const latestTaskForTarget = (tasks, step, target) => {
+const latestTaskForTarget = (tasks, step, target, operationUID) => {
   const candidates = tasks.filter((task) => {
     const taskStepID = get(task, 'spec.stepID');
     const taskNode = get(task, 'spec.nodeRef', {});
     return (
+      get(task, 'spec.operationRef.uid') === operationUID &&
       taskStepID === step.id &&
-      (taskNode.uid === target.uid || taskNode.name === target.name)
+      (target.uid ? taskNode.uid === target.uid : taskNode.name === target.name)
     );
   });
 
@@ -263,9 +260,9 @@ const latestTaskForTarget = (tasks, step, target) => {
 const stepName = (step) =>
   get(step, 'payload.step.name') || get(step, 'payload.name') || step.id;
 
-const mapOperationStep = (step, tasks) => {
+const mapOperationStep = (step, tasks, operationUID, retryGeneration) => {
   const nodes = (step.targets || []).map((target) => {
-    const task = latestTaskForTarget(tasks, step, target);
+    const task = latestTaskForTarget(tasks, step, target, operationUID);
     const phase = taskStatusByPhase(get(task, 'status.phase'));
 
     return {
@@ -274,11 +271,15 @@ const mapOperationStep = (step, tasks) => {
       uid: target.uid,
       ipv4: target.ip || get(task, 'spec.nodeRef.ip', ''),
       taskName: get(task, 'metadata.name'),
+      taskUID: get(task, 'metadata.uid'),
       status: phase,
       startAt: get(task, 'status.startedAt'),
       endAt: get(task, 'status.finishedAt'),
       reason: get(task, 'status.result.reason'),
       message: get(task, 'status.result.message'),
+      previousAttempt:
+        !!task &&
+        Number(get(task, 'spec.retryGeneration', 0)) < retryGeneration,
     };
   });
 
@@ -305,8 +306,10 @@ const mapOperationStep = (step, tasks) => {
       startAt: node.startAt,
       endAt: node.endAt,
       taskName: node.taskName,
+      taskUID: node.taskUID,
       reason: node.reason,
       message: node.message,
+      previousAttempt: node.previousAttempt,
     })),
     errIgnore: get(step, 'payload.step.errIgnore', false),
     isComplete,
@@ -330,7 +333,12 @@ const OperationMapper = (item, tasks) => {
   // an OperationTask list.
   const operationTasks = Array.isArray(tasks) ? tasks : [];
   const operationSteps = (get(item, 'spec.steps') || []).map((step) =>
-    mapOperationStep(step, operationTasks)
+    mapOperationStep(
+      step,
+      operationTasks,
+      get(item, 'metadata.uid'),
+      Number(get(item, 'spec.retryGeneration', 0))
+    )
   );
 
   return {

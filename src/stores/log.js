@@ -18,8 +18,12 @@ import BaseStore from './base';
 import { makeObservable, observable } from 'mobx';
 import { APIVERSION } from 'utils/constants';
 
+const logChunkBytes = 64 * 1024;
+
 export default class LogStore extends BaseStore {
   logdata = '';
+
+  logError = '';
 
   isExpand = false;
 
@@ -31,32 +35,34 @@ export default class LogStore extends BaseStore {
 
   generation = 0;
 
-  error = '';
-
   constructor(props) {
     super(props);
+
     makeObservable(this, {
       isExpand: observable,
       logdata: observable,
-      error: observable,
+      logError: observable,
     });
   }
 
   async fetchStepLog(params) {
     const { generation } = this;
     while (this.fetchPromise) {
-      // Serialize reads because each request depends on the preceding byte offset.
+      // Each read depends on the byte offset delivered by the previous read.
       // eslint-disable-next-line no-await-in-loop
       await this.fetchPromise;
       if (generation !== this.generation) return;
     }
-    if (!params.taskName) return;
+    if (!params.taskName) {
+      this.isLoading = false;
+      return;
+    }
 
     this.isLoading = true;
     const pending = this.fetchStepLogContent(params, generation).catch(
       (error) => {
         if (generation === this.generation) {
-          this.error =
+          this.logError =
             error?.reason || error?.message || t('Failed to load task logs');
         }
       }
@@ -73,20 +79,18 @@ export default class LogStore extends BaseStore {
   async fetchStepLogContent(params, generation) {
     let more;
     do {
-      // Terminal logs must be drained in byte-offset order.
       // eslint-disable-next-line no-await-in-loop
       const res = await request.get(
         `${APIVERSION.operations}/operationtasks/${encodeURIComponent(
           params.taskName
         )}/logs`,
-        { offset: this.cumulativeSize, limit: 64 * 1024 }
+        { offset: this.cumulativeSize, limit: logChunkBytes }
       );
       if (generation !== this.generation) return;
-
       const deliverySize = res.deliverySize || 0;
       this.cumulativeSize += deliverySize;
       this.logdata += res.content || '';
-      this.error = '';
+      this.logError = '';
       more =
         this.isStepFinished &&
         deliverySize > 0 &&
@@ -103,7 +107,7 @@ export default class LogStore extends BaseStore {
     this.fetchPromise = null;
     this.cumulativeSize = 0;
     this.logdata = '';
-    this.error = '';
+    this.logError = '';
     this.isLoading = false;
   }
 }

@@ -38,6 +38,32 @@ import Storage from './Storage';
 // eslint-disable-next-line no-unused-vars
 import styles from './index.less';
 
+function previewResult(values, preview) {
+  const { preflight: report, confirmation } = preview;
+  const result = {
+    values,
+    report,
+    plan: preview.status?.packagePlan || preview.packagePlan,
+  };
+  if (report.status === 'passed' || report.status === 'warning') {
+    const digest = /^[a-f0-9]{64}$/;
+    if (
+      confirmation?.schemaVersion !== 'v1' ||
+      !digest.test(confirmation.planDigest) ||
+      !digest.test(confirmation.warningDigest)
+    ) {
+      return {
+        values,
+        error: t(
+          'The server did not provide a valid preflight confirmation. Check the server version.'
+        ),
+      };
+    }
+    result.confirmation = confirmation;
+  }
+  return result;
+}
+
 class Create extends StepAction {
   static id = 'create';
 
@@ -160,17 +186,20 @@ class Create extends StepAction {
     const { data: values } = this.state;
     this.setState({ preflight: { values, loading: true } });
     try {
-      const report = await this.store.preflight(
+      const preview = await this.store.preflight(
         this.buildCluster(values),
         controller.signal
       );
+      const report = preview?.preflight;
       if (!report?.nodes?.length || !report.status) {
         throw new Error(
           t('The server did not return a node preflight report.')
         );
       }
       if (!controller.signal.aborted) {
-        this.setState({ preflight: { values, report } });
+        this.setState({
+          preflight: previewResult(values, preview),
+        });
       }
     } catch (error) {
       if (!controller.signal.aborted) {
@@ -178,7 +207,10 @@ class Create extends StepAction {
           preflight: {
             values,
             error:
-              error?.reason || error?.message || t('Node preflight failed.'),
+              error?.data?.reason ||
+              error?.reason ||
+              error?.message ||
+              t('Node preflight failed.'),
           },
         });
       }
@@ -254,9 +286,9 @@ class Create extends StepAction {
       /* step1: Node config */
       region,
       taints,
+      clusterTemplate,
       /* step2: Cluster config */
       // image
-      offline,
       imageRegistry,
       kubernetesVersion,
       certSANs,
@@ -295,19 +327,19 @@ class Create extends StepAction {
       labels,
     } = values;
 
-    const nodeValues = {
-      ...values,
-      taints:
-        versionCompare('v1.24.0', kubernetesVersion) <= 0
-          ? taints.map((item) => ({
-              ...item,
-              value: {
-                ...item.value,
-                key: 'node-role.kubernetes.io/control-plane',
-              },
-            }))
-          : taints,
-    };
+    const isAfter24 = versionCompare('v1.24.0', kubernetesVersion) <= 0;
+    const nodeValues = isAfter24
+      ? {
+          ...values,
+          taints: taints.map((item) => ({
+            ...item,
+            value: {
+              ...item.value,
+              key: 'node-role.kubernetes.io/control-plane',
+            },
+          })),
+        }
+      : values;
     const nodes = formatNodesWithLabel(nodeValues);
 
     const isIPv4 = IPVersion === 'IPv4';
@@ -336,7 +368,6 @@ class Create extends StepAction {
       ? { 'kubeclipper.io/externalDomainPort': domainPort }
       : {};
 
-    const offlineAnnotations = offline ? { 'kubeclipper.io/offline': '' } : {};
     return {
       kind: 'Cluster',
       apiVersion: 'core.kubeclipper.io/v1',
@@ -353,7 +384,9 @@ class Create extends StepAction {
         },
         annotations: {
           'kubeclipper.io/description': description,
-          ...offlineAnnotations,
+          ...(clusterTemplate
+            ? { 'kubeclipper.io/templateRef': clusterTemplate }
+            : {}),
         },
       },
       provider: {
@@ -413,18 +446,26 @@ class Create extends StepAction {
   };
 
   onSubmit = async (values) => {
-    const { accepted = false } = this.currentPreflight;
+    const { accepted = false, confirmation } = this.currentPreflight;
+    const { data } = this.state;
     try {
       return await this.store.createWithPreflight(
         this.buildCluster(values),
-        accepted
+        accepted,
+        confirmation
       );
     } catch (error) {
-      if (error?.data?.preflight && this.isConfirming) {
-        this.setState({
-          preflight: { values: this.state.data, report: error.data.preflight },
-        });
-        error.reason = t('Cluster creation was blocked by node preflight.');
+      if (
+        error?.data?.preflight &&
+        this.isConfirming &&
+        data === this.state.data &&
+        confirmation === this.currentPreflight.confirmation
+      ) {
+        this.setState({ preflight: previewResult(data, error.data) });
+        error.reason =
+          error.data.code === 409 || error.status === 409
+            ? t('The installation plan or warnings changed. Review the new preview.')
+            : t('Cluster creation was blocked by node preflight.');
       }
       throw error;
     }
