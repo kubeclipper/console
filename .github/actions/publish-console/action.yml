@@ -1,0 +1,35 @@
+name: Publish Console bootstrap image
+description: Package the built Console and Caddy for Linux amd64 and arm64
+inputs:
+  token:
+    description: Token with GHCR write access
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v7
+      with:
+        repository: kubeclipper/kubeclipper
+        # Pin the shared OCI encoder independently of the KC release being assembled.
+        ref: 6e81a9de1855f99703eb8d7a4bb8bf9abfcb97dd
+        path: .kc-tools
+        persist-credentials: false
+    - uses: actions/setup-go@v7
+      with:
+        go-version-file: .kc-tools/go.mod
+        cache-dependency-path: .kc-tools/go.sum
+    - name: Build shared OCI encoder
+      shell: bash
+      working-directory: .kc-tools
+      run: go build -o "$RUNNER_TEMP/oci-publish" ./tools/oci-publish
+    - uses: imjasonh/setup-crane@v0.4
+    - uses: docker/login-action@v4
+      with:
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ inputs.token }}
+    - name: Publish both architectures
+      shell: bash
+      env:
+        GHCR_TOKEN: ${{ inputs.token }}
+      run: bash "$GITHUB_ACTION_PATH/publish.sh"
