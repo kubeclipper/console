@@ -23,7 +23,7 @@ jobs:
       GO111MODULE: on
     steps:
       - name: Check out code
-        uses: actions/checkout@v3
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -44,7 +44,7 @@ jobs:
           echo "##[set-output name=branch;]${ref_name}"
 
       - name: Setup node env and build
-        uses: actions/setup-node@v3
+        uses: actions/setup-node@v7
         with:
           node-version: ^18.20.8
           cache: 'yarn'
@@ -67,7 +67,7 @@ jobs:
           popd
 
       - name: Setup ossutil
-        uses: manyuanrong/setup-ossutil@v2.0
+        uses: manyuanrong/setup-ossutil@v3.0
         with:
           endpoint:  ${{ secrets.OSS_ENDPOINT }}
           access-key-id: ${{ secrets.OSS_ACCESS_KEY }}

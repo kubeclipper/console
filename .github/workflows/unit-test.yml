@@ -23,12 +23,12 @@ jobs:
 
     steps:
       - name: Check out code
-        uses: actions/checkout@v4  # 升级到最新版action
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Setup node env
-        uses: actions/setup-node@v4  # 升级到最新版action
+        uses: actions/setup-node@v7
         with:
           node-version: ^18.20.8
           cache: 'yarn'
@@ -45,8 +45,7 @@ jobs:
         # --detectOpenHandles：检测未关闭的句柄，定位卡住原因
 
       - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@v4  # 升级到最新版action
+        uses: codecov/codecov-action@v7
         if: success()  # 仅当测试成功时才上传
         with:
           fail_ci_if_error: false  # 上传失败不影响CI结果
-          timeout: 300  # Codecov上传超时时间
