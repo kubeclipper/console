@@ -3,12 +3,13 @@ set -euo pipefail
 
 export KC_SOURCE_REVISION="$GITHUB_SHA"
 export KC_SOURCE_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
-prefix="ghcr.io/${GITHUB_REPOSITORY,,}"
-version="v2.0.0-oci.${GITHUB_SHA:0:12}"
-if [[ $GITHUB_REF == refs/tags/v* ]]; then
+prefix="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
+version=latest
+if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
   version="$GITHUB_REF_NAME"
+  [[ $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]
 fi
-[[ $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]
+export KC_PACKAGE_STAGING_TAG="candidate-$GITHUB_SHA-$version"
 test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
 jq -e --arg sha "$GITHUB_SHA" '.commit_ref == $sha' dist/version.json
 test -s dist/index.html
@@ -38,11 +39,16 @@ for arch in amd64 arm64; do
   "$RUNNER_TEMP/oci-publish" --package "$work/package.tar.gz" --kind bootstrap \
     --name console --version "$version" --arch "$arch" --registry "$prefix" --profile binary
 done
-ref="$prefix/package-v2-bootstrap-console:$version"
+ref="$prefix/package-console:$KC_PACKAGE_STAGING_TAG"
 digest=$(crane digest "$ref")
 for arch in amd64 arm64; do
   crane config --platform "linux/$arch" "${ref%:*}@$digest" |
     jq -e --arg sha "$GITHUB_SHA" --arg arch "$arch" \
       '.architecture == $arch and .config.Labels["org.opencontainers.image.revision"] == $sha'
 done
+if [[ "$GITHUB_REF" == refs/heads/master || "$GITHUB_REF" == refs/tags/v* ]]; then
+  crane tag "${ref%:*}@$digest" "$version"
+  ref="${ref%:*}:$version"
+  [[ "$(crane digest "$ref")" == "$digest" ]]
+fi
 echo "$ref@$digest" | tee -a "$GITHUB_STEP_SUMMARY"
