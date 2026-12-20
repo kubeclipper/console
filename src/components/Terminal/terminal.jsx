@@ -29,6 +29,7 @@ const DEFAULT_TERMINAL_OPTS = {
   lineHeight: 1.2,
   cursorBlink: true,
   cursorStyle: 'underline',
+  screenReaderMode: true,
   fontSize: 12,
   fontFamily: "Monaco, Menlo, Consolas, 'Courier New', monospace",
   theme: {

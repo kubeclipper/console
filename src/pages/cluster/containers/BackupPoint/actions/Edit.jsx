@@ -81,12 +81,21 @@ class Edit extends ModalAction {
   }
 
   onSubmit = (values) => {
-    const { name, storageType, description, ...rest } = values;
-    const params = {
-      storageType,
-      description,
-      [`${storageType.toLowerCase()}Config`]: rest,
-    };
+    const { name, storageType, description, accessKeyID, accessKeySecret } =
+      values;
+    const params = { storageType, description };
+
+    if (this.isS3) {
+      const { bucket, endpoint, region, ssl } = this.item;
+      params.s3Config = {
+        bucket,
+        endpoint,
+        region,
+        ssl,
+        accessKeyID,
+        accessKeySecret,
+      };
+    }
 
     return this.store.edit({ id: name }, params);
   };

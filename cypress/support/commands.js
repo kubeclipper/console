@@ -217,18 +217,19 @@ Cypress.Commands.add('t', (text) => {
 });
 
 Cypress.Commands.add('hoverAvatar', () => {
-  cy.get('.ant-layout-header')
-    .find('.ant-dropdown-trigger')
-    .trigger('mouseover');
+  cy.get('.ant-layout-header .ant-dropdown-trigger:visible').trigger(
+    'mouseover',
+    { eventConstructor: 'MouseEvent' }
+  );
 });
 // 点击右侧用户名处下拉
 Cypress.Commands.add('clickAvatarButton', (label) => {
   const realTitle = getTitle(label);
   cy.hoverAvatar();
-  cy.get('.ant-dropdown-menu')
-    .last()
-    .find('.ant-btn-link')
-    .contains(realTitle)
+  cy.contains('.ant-dropdown:not(.ant-dropdown-hidden) button', realTitle, {
+    timeout: 15000,
+  })
+    .should('be.visible')
     .click();
 });
 
@@ -245,16 +246,6 @@ Cypress.Commands.add(
     );
   }
 );
-
-// oauth2 登录 keycloak
-Cypress.Commands.add('loginByKeycloak', (username, password) => {
-  cy.visit('/auth/login');
-  cy.get('[name="keycloak"]').click();
-  cy.get('#username').type(username);
-  cy.get('#password').type(password);
-  cy.get('[type="submit"]').click();
-  cy.wait(1000);
-});
 
 // 插件页选择tab
 Cypress.Commands.add('selectComponentTab', (title) => {

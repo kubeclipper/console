@@ -14,21 +14,18 @@
  *  limitations under the License.
  */
 describe('The Error Page', () => {
-  // beforeEach(() => {
-  //   cy.login();
-  // });
-
-  it('successfully 404', () => {
-    cy.visit('/404').wait(2000).get('.ant-result-404').should('exist');
+  it('renders the unknown route and returns to the login page', () => {
+    cy.visit('/oci-console-unknown-route', {
+      onBeforeLoad: (win) => {
+        win.localStorage.removeItem('token');
+        win.localStorage.removeItem('user');
+      },
+    });
+    cy.get('.ant-result-404 .ant-result-title')
+      .should('be.visible')
+      .and('have.text', '404');
+    cy.get('.ant-result-extra a[href="/"]').click();
+    cy.location('pathname').should('equal', '/auth/login');
+    cy.get('#normal_login_username').should('be.visible');
   });
-
-  // it('successfully not found', () => {
-  //   const url = `cluster/detail/1`;
-
-  //   cy.visit(url)
-  //     .wait(5000)
-  //     .get('.h1')
-  //     .contains('Not Found')
-  //     .should('exist');
-  // });
 });

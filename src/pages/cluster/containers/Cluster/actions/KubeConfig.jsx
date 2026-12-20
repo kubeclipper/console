@@ -37,7 +37,7 @@ export default class KubeConfiView {
   static isLicensExpiration = (item) =>
     checkExpired(item.licenseExpirationTime);
 
-  static policy = 'clusters:view';
+  static policy = 'clusters:edit';
 
   static allowed = (item) =>
     Promise.resolve(this.isRunning(item) && !isDisableByProviderType(item));

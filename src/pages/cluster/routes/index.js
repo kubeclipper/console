@@ -21,6 +21,7 @@ import AddPlugin from '../components/plugin/AddPlugin';
 import AddStorage from '../components/plugin/AddStorage';
 import BackupPoint from '../containers/BackupPoint';
 import Registry from '../containers/Registry';
+import DNS from '../containers/DNS';
 
 import Template from '../containers/Template';
 import ClusterTemplate from '../containers/Template/cluster/actions/Create';
@@ -71,6 +72,8 @@ export default [
       { path: `${PATH}/hosting/:id`, component: ProviderDetail, exact: true },
       { path: `${PATH}/hosting`, component: HostingList, exact: true },
       { path: `${PATH}/hosting/:id`, component: ProviderDetail, exact: true },
+      { path: `${PATH}/dns`, component: DNS, exact: true },
+      { path: `${PATH}/dns/:domain`, component: DNS, exact: true },
       { path: `${PATH}/:id`, component: ClusterDetail, exact: true },
       { path: '*', component: E404 },
     ],

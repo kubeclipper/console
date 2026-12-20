@@ -70,6 +70,21 @@ const renderMenu = (t) => {
           ],
         },
         {
+          path: '/cluster/dns',
+          name: t('DNS Management'),
+          key: 'dns',
+          level: 1,
+          module: 'dns',
+          feature: 'dnsManagement',
+          children: [{
+            path: /^\/cluster\/dns\/[^/]+$/,
+            name: t('DNS Management'),
+            key: 'dns-detail',
+            level: 2,
+            module: 'dns',
+          }],
+        },
+        {
           path: '/cluster/backup-point',
           name: t('Backup Space'),
           key: 'backup-point',

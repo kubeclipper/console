@@ -13,211 +13,186 @@
  *  See the License for the specific language governing permissions and
  *  limitations under the License.
  */
-import { testCase } from '../../../support/common';
+import getTitle, { testCase } from '../../../support/common';
+import {
+  candidateRequest,
+  openAuthenticatedPage,
+  until,
+} from '../../../support/oci-candidate';
+
+const core = '/apis/api/core.kubeclipper.io/v1';
+const registries = `${core}/registries`;
+const host = 'registry.example.test:5443';
+const description = 'Created by the Registry form test';
 
 describe('镜像仓库', () => {
-  const listUrl = '/cluster/registry';
-  const uuid = Cypress._.random(0, 1e6);
-  const registryName = `registry-${uuid}`;
-  const offLineRegistry = Cypress.env('offLineRegistry');
-  const harbor = Cypress.env('httpsRegistry');
-  const des = 'des';
+  let name;
+  const prefix = () => `console-tests/${name}`;
+  const detailURL = () => `${core}/registry/${name}`;
+  const row = () => cy.get(`.ant-table-row[data-row-key="${name}"]`);
+  const caInput = '#form-item-col-ca textarea';
+
+  function fillRegistry(scheme) {
+    cy.intercept({ method: 'POST', pathname: registries }).as('createRegistry');
+    cy.get('.table-header-btns button.ant-btn-primary')
+      .should('have.length', 1)
+      .click();
+    cy.formInput('name', name);
+    cy.formInput('description', description);
+    cy.formInput('address', `${scheme}://${host}/${prefix()}`);
+  }
+
+  function expandCertificates() {
+    cy.contains(
+      '.ant-modal-body:visible button',
+      getTitle('Expand Advanced Options')
+    ).click();
+  }
+
+  function saveRegistry(scheme, { ca = '', skipVerify = false, auth } = {}) {
+    const address = `${scheme}://${host}/${prefix()}`;
+    cy.get('.ant-modal-footer:visible .ant-btn-primary').click();
+    cy.wait('@createRegistry').then(({ request, response }) => {
+      expect(request.body).to.include({
+        scheme,
+        host,
+        repositoryPrefix: prefix(),
+        skipVerify,
+      });
+      expect(request.body.metadata.name).to.equal(name);
+      expect(request.body.ca || '').to.equal(ca);
+      expect(response.statusCode).to.equal(201);
+      expect(response.body.metadata.uid).to.be.a('string').and.not.be.empty;
+      if (auth) {
+        expect(request.body.auth.username).to.equal(auth.username);
+        expect(request.body.auth.password === auth.password).to.equal(true);
+        expect(response.body.auth).to.deep.equal({
+          username: auth.username,
+          password: '******',
+        });
+      }
+      candidateRequest({ url: detailURL() }).then(({ body }) => {
+        expect(body.metadata.uid).to.equal(response.body.metadata.uid);
+        expect(body).to.include({ scheme, host, repositoryPrefix: prefix() });
+        expect(body.ca || '').to.equal(ca);
+        expect(Boolean(body.skipVerify)).to.equal(skipVerify);
+        if (auth) expect(body.auth).to.deep.equal(response.body.auth);
+      });
+    });
+    row().should('contain.text', address).and('contain.text', description);
+  }
+
+  function expectDeleted() {
+    return until(
+      () => candidateRequest({ url: detailURL(), failOnStatusCode: false }),
+      ({ status }) => status === 404,
+      'Registry record was not deleted',
+      10000
+    );
+  }
 
   beforeEach(() => {
-    cy.login(listUrl);
+    name = undefined;
+    openAuthenticatedPage('/cluster/registry');
+    cy.then(() => {
+      name = `oci-console-registry-${Date.now().toString(
+        36
+      )}-${Cypress._.random(100, 999)}`;
+    });
   });
 
   afterEach(() => {
-    cy.addContext();
+    if (!name) return;
+    return candidateRequest({ url: detailURL(), failOnStatusCode: false })
+      .then(({ status }) => {
+        if (status === 404) return;
+        expect(status).to.equal(200);
+        return candidateRequest({
+          method: 'DELETE',
+          url: `${registries}/${name}`,
+        })
+          .its('status')
+          .should('equal', 200);
+      })
+      .then(expectDeleted);
   });
 
-  // http 镜像仓库
   it(...testCase('集群管理-镜像仓库-添加-http-1').smoke().value(), () => {
-    cy.clickHeaderButton(0);
-
-    cy.formInput('name', registryName).formInput('description', des);
-    cy.formInputRegistry(
-      'host',
-      0,
-      offLineRegistry
-    ).clickModalActionSubmitButton();
-
-    cy.tableSearchText(registryName)
-      .checkTableRowLength()
-      .checkTableColVal(1, registryName)
-      .checkTableColVal(2, `http://${offLineRegistry}`)
-      .checkTableColVal(3, des)
-      .clearSearchInput();
-
-    cy.deleteRegistry(registryName);
+    fillRegistry('http');
+    cy.get('#form-item-col-tlsCheck:visible').should('not.exist');
+    saveRegistry('http');
   });
 
-  // https 镜像仓库
   it(...testCase('集群管理-镜像仓库-添加-https-1').smoke().value(), () => {
-    cy.clickHeaderButton(0);
-
-    cy.readFile('cypress/config/harborCa').then((harborCa) => {
-      cy.formInput('name', registryName)
-        .formInput('description', des)
-        .formInputRegistry('host', 1, harbor)
-        .formTextarea('ca', harborCa)
-        .clickModalActionSubmitButton();
-
-      cy.tableSearchText(registryName)
-        .checkTableRowLength()
-        .checkTableColVal(1, registryName)
-        .checkTableColVal(2, harbor)
-        .checkTableColVal(3, des)
-        .clearSearchInput();
+    fillRegistry('https');
+    expandCertificates();
+    cy.readFile('cypress/config/harborCa').then((pem) => {
+      const ca = pem.trim();
+      cy.get(caInput).type(ca, {
+        delay: 0,
+        parseSpecialCharSequences: false,
+      });
+      saveRegistry('https', { ca });
     });
-
-    cy.deleteRegistry(registryName);
   });
 
-  // https 镜像仓库
   it(...testCase('集群管理-镜像仓库-添加-https-2').smoke().value(), () => {
-    cy.clickHeaderButton(0);
-
-    cy.formInput('name', registryName)
-      .formInput('description', des)
-      .formInputRegistry('host', 1, harbor)
-      .clickModalActionSubmitButton();
-
-    cy.tableSearchText(registryName)
-      .checkTableRowLength()
-      .checkTableColVal(1, registryName)
-      .checkTableColVal(2, harbor)
-      .checkTableColVal(3, des)
-      .clearSearchInput();
-
-    cy.deleteRegistry(registryName);
+    fillRegistry('https');
+    expandCertificates();
+    cy.get('#form-item-col-tlsCheck .ant-switch').should(
+      'have.attr',
+      'aria-checked',
+      'true'
+    );
+    saveRegistry('https');
   });
 
-  // https 镜像仓库
   it(...testCase('集群管理-镜像仓库-添加-https-3').smoke().value(), () => {
-    cy.clickHeaderButton(0);
-
-    cy.formInput('name', registryName)
-      .formInput('description', des)
-      .formInputRegistry('host', 1, harbor)
-      .formSwitchClick('tlsCheck')
-      .clickModalActionSubmitButton();
-
-    cy.tableSearchText(registryName)
-      .checkTableRowLength()
-      .checkTableColVal(1, registryName)
-      .checkTableColVal(2, harbor)
-      .checkTableColVal(3, des)
-      .clearSearchInput();
+    fillRegistry('https');
+    expandCertificates();
+    cy.formSwitchClick('tlsCheck');
+    cy.get(`${caInput}:visible`).should('not.exist');
+    saveRegistry('https', { skipVerify: true });
   });
 
-  // 删除镜像仓库
+  it('集群管理-镜像仓库-保存认证并隐藏密码', () => {
+    fillRegistry('https');
+    cy.formSwitchClick('authEnabled');
+    const auth = { username: 'console-user', password: `test-${name}` };
+    cy.formInput('registryUsername', auth.username);
+    cy.get('#form-item-col-registryPassword input').type(auth.password, {
+      log: false,
+      parseSpecialCharSequences: false,
+    });
+    saveRegistry('https', { auth });
+  });
+
   it(
     ...testCase('集群管理-镜像仓库-删除-http-docker-1').smoke().value(),
     () => {
-      cy.deleteRegistry(registryName);
+      candidateRequest({
+        method: 'POST',
+        url: registries,
+        body: {
+          metadata: { name },
+          scheme: 'http',
+          host,
+          repositoryPrefix: prefix(),
+        },
+      })
+        .its('status')
+        .should('equal', 201);
+      cy.reload();
+      cy.intercept({ method: 'DELETE', pathname: `${registries}/${name}` }).as(
+        'deleteRegistry'
+      );
+      row().contains('button', getTitle('Delete')).click();
+      cy.get('.ant-modal-confirm-btns:visible .ant-btn-primary').click();
+      cy.wait('@deleteRegistry')
+        .its('response.statusCode')
+        .should('equal', 200);
+      expectDeleted();
+      row().should('not.exist');
     }
-  );
-
-  // 删除镜像仓库
-  it.skip(
-    ...testCase('集群管理-镜像仓库-删除-https-docker-1').smoke().value(),
-    () => {}
-  );
-
-  // 删除镜像仓库
-  it.skip(
-    ...testCase('集群管理-镜像仓库-删除-http-containerd-1').smoke().value(),
-    () => {}
-  );
-
-  // 删除镜像仓库
-  it.skip(
-    ...testCase('集群管理-镜像仓库-删除-https-containerd-1').smoke().value(),
-    () => {}
-  );
-
-  // 使用 http 镜像仓库
-  it.skip(
-    ...testCase('集群-更多-集群设置-CRI 镜像仓库-http-containerd-1')
-      .smoke()
-      .value(),
-    () => {}
-  );
-
-  // 使用 http 镜像仓库
-  it.skip(
-    ...testCase('集群-更多-集群设置-CRI 镜像仓库-https-docker-1')
-      .smoke()
-      .value(),
-    () => {}
-  );
-
-  // 使用 http 镜像仓库
-  it.skip(
-    ...testCase('集群-更多-集群设置-CRI 镜像仓库-https-docker-2')
-      .smoke()
-      .value(),
-    () => {}
-  );
-
-  // 使用 http 镜像仓库
-  it.skip(
-    ...testCase('集群-更多-集群设置-CRI 镜像仓库-https-docker-3')
-      .smoke()
-      .value(),
-    () => {}
-  );
-
-  // 使用 http 镜像仓库
-  it.skip(
-    ...testCase('集群-更多-集群设置-CRI 镜像仓库-https-containerd-1')
-      .smoke()
-      .value(),
-    () => {}
-  );
-
-  // 使用 http 镜像仓库
-  it.skip(
-    ...testCase('集群-更多-集群设置-CRI 镜像仓库-https-containerd-2')
-      .smoke()
-      .value(),
-    () => {}
-  );
-
-  // 使用 http 镜像仓库
-  it.skip(
-    ...testCase('集群-更多-集群设置-CRI 镜像仓库-https-containerd-3')
-      .smoke()
-      .value(),
-    () => {}
-  );
-
-  // 使用 http 镜像仓库
-  it.skip(
-    ...testCase('集群-更多-节点设置-添加节点-http-docker-1').smoke().value(),
-    () => {}
-  );
-
-  // 使用 http 镜像仓库
-  it.skip(
-    ...testCase('集群-更多-节点设置-添加节点-http-containerd-1')
-      .smoke()
-      .value(),
-    () => {}
-  );
-
-  // 使用 http 镜像仓库
-  it.skip(
-    ...testCase('集群-更多-节点设置-添加节点-https-docker-1').smoke().value(),
-    () => {}
-  );
-
-  // 使用 http 镜像仓库
-  it.skip(
-    ...testCase('集群-更多-节点设置-添加节点-https-containerd-1')
-      .smoke()
-      .value(),
-    () => {}
   );
 });

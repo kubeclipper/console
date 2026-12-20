@@ -72,7 +72,9 @@ export default class Storage extends Base {
 
   handleOnchange = () => {
     setTimeout(() => {
-      const { defaultStorage } = this.formRef.current.getFieldValue();
+      const form = this.formRef.current;
+      if (!form) return;
+      const defaultStorage = form.getFieldValue('defaultStorage');
       if (!this.tags.includes(defaultStorage)) {
         this.updateFormValue('defaultStorage', false);
         this.updateContext({ defaultStorage: null });

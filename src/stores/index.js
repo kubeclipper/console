@@ -347,6 +347,8 @@ class RootStore {
       `${APIVERSION.config}/components?lang=${lang}`,
       params
     );
+    // The request layer redirects unauthenticated users and returns no data.
+    if (result === undefined) return;
     const data = result;
 
     this.components = filterComponents(data) || [];

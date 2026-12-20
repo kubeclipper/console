@@ -1,27 +1,13 @@
-import React from 'react';
-import { mount } from 'enzyme';
-import { act } from 'react-dom/test-utils';
+/* Copyright 2026 KubeClipper Authors. Licensed under the Apache License, Version 2.0. */
 import PipelineLog from './index';
 
-const mockStore = {
-  list: {},
-  reset: jest.fn(),
-  currentNodesByStep: null,
-  activeStepIndex: 0,
-};
-const mockOperation = { metadata: { name: 'op', uid: 'op-uid' } };
-let mockWatch;
-
+const mockStore = { list: {}, reset: jest.fn() };
 jest.mock(
   'containers/Action',
   () => ({
-    ViewAction: class extends require('react').Component {
-      get item() {
-        return this.props.item;
-      }
-
-      render() {
-        return this.renderContent();
+    ViewAction: class {
+      setState(partial) {
+        this.state = { ...this.state, ...partial };
       }
     },
   }),
@@ -42,129 +28,139 @@ jest.mock(
   'stores/websocket',
   () =>
     class {
-      watch = jest.fn();
-
       close = jest.fn();
     }
 );
-jest.mock('utils/localStorage', () => ({ getToken: () => 'test-token' }));
+jest.mock('utils/localStorage', () => ({ getToken: () => '' }));
+jest.mock('./LeftSteps', () => () => null);
+jest.mock('./RightLogContent', () => () => null);
 jest.mock('utils/object.mapper', () => ({
   operations: (op, tasks) => ({
-    status: 'Failed',
+    status: op.status.phase,
     operationSteps: [{ stepID: 'one', nodes: [], status: tasks }],
+    uid: op.metadata.uid,
   }),
-}));
-jest.mock('mobx', () => ({
-  toJS: (v) => v,
-  reaction: (get, cb) => {
-    mockWatch = cb;
-    return jest.fn();
-  },
-}));
-jest.mock('./LeftSteps', () => () => null);
-jest.mock('./RightLogContent', () => () => <div>task logs</div>);
-jest.mock('antd', () => ({
-  Alert: ({ message, description, action }) => (
-    <div role="alert">
-      {message}: {description}
-      {action}
-    </div>
-  ),
-  Button: ({ onClick, children }) => (
-    <button onClick={onClick}>{children}</button>
-  ),
 }));
 
-const errorShapes = {
-  message: (message) => new Error(message),
-  reason: (reason) => ({ reason }),
-  'reason with generic message': (reason) => ({
-    reason,
-    message: 'Internal server error',
-  }),
+const operation = (uid, phase = 'Failed') => ({
+  metadata: { uid },
+  status: { phase },
+});
+const deferred = () => {
+  let resolve;
+  const promise = new Promise((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
 };
+beforeEach(() => {
+  delete mockStore.currentOperation;
+  delete mockStore.currentNodesByStep;
+});
 
-describe.each(Object.keys(errorShapes))('read errors: %s', (errorShape) => {
-  const makeError = errorShapes[errorShape];
-  beforeEach(() => {
-    jest.useFakeTimers();
-    global.t = (v) => v;
-    mockStore.currentNodesByStep = null;
-  });
-  afterEach(() => {
-    jest.useRealTimers();
-    delete global.request;
-  });
-  it('shows an initial operation failure and recovers with the retry button', async () => {
-    global.request = {
-      get: jest
-        .fn()
-        .mockRejectedValueOnce(makeError('operation unavailable'))
-        .mockResolvedValueOnce(mockOperation)
-        .mockResolvedValueOnce({ items: [] }),
-    };
-    let wrapper;
-    await act(async () => {
-      wrapper = mount(<PipelineLog item={{ name: 'op' }} />);
-    });
-    wrapper.update();
-    expect(wrapper.find('[role="alert"]').text()).toContain(
-      'operation unavailable'
-    );
-    await act(async () => {
-      wrapper.find('button').simulate('click');
-    });
-    wrapper.update();
-    expect(wrapper.find('[role="alert"]')).toHaveLength(0);
-    expect(mockStore.currentNodesByStep.stepID).toBe('one');
-    wrapper.unmount();
-  });
-  it('retains the last task snapshot on a task query failure then recovers', async () => {
-    global.request = {
-      get: jest
-        .fn()
-        .mockResolvedValueOnce(mockOperation)
-        .mockResolvedValueOnce({ items: [] })
-        .mockRejectedValueOnce(makeError('task unavailable'))
-        .mockResolvedValueOnce({ items: [] }),
-    };
-    let wrapper;
-    await act(async () => {
-      wrapper = mount(<PipelineLog item={{ name: 'op' }} />);
-    });
-    const snapshot = mockStore.currentNodesByStep;
-    await act(async () => {
-      await wrapper.instance().refreshTasks();
-    });
-    wrapper.update();
-    expect(wrapper.find('[role="alert"]').text()).toContain('task unavailable');
-    expect(mockStore.currentNodesByStep).toBe(snapshot);
-    await act(async () => {
-      wrapper.find('button').simulate('click');
-    });
-    wrapper.update();
-    expect(wrapper.find('[role="alert"]')).toHaveLength(0);
-    wrapper.unmount();
-  });
-  it('shows task errors from the operation watch without an unhandled rejection', async () => {
-    global.request = {
-      get: jest
-        .fn()
-        .mockResolvedValueOnce(mockOperation)
-        .mockResolvedValueOnce({ items: [] })
-        .mockRejectedValueOnce(makeError('watch task unavailable')),
-    };
-    let wrapper;
-    await act(async () => {
-      wrapper = mount(<PipelineLog item={{ name: 'op' }} />);
-    });
-    await act(async () => {
-      mockWatch({ type: 'MODIFIED', object: { ...mockOperation } });
-    });
-    wrapper.update();
-    expect(wrapper.find('[role="alert"]').text()).toContain(
-      'watch task unavailable'
-    );
-    wrapper.unmount();
-  });
+it('does not let an older Task query overwrite a new operation snapshot', async () => {
+  const dialog = new PipelineLog({});
+  const old = deferred();
+  dialog.fetchTasks = jest
+    .fn()
+    .mockReturnValueOnce(old.promise)
+    .mockResolvedValueOnce(['new task']);
+  const pending = dialog.updateOperation(operation('old'));
+  await dialog.updateOperation(operation('new', 'Succeeded'));
+  old.resolve(['old error']);
+  await pending;
+  expect(mockStore.currentOperation.uid).toBe('new');
+  expect(mockStore.currentNodesByStep.status).toEqual(['new task']);
+});
+
+it('rejects an older concurrent query even when both use the same operation object', async () => {
+  const dialog = new PipelineLog({});
+  const op = operation('same');
+  const old = deferred();
+  dialog.fetchTasks = jest
+    .fn()
+    .mockReturnValueOnce(old.promise)
+    .mockResolvedValueOnce(['retry task']);
+  const pending = dialog.updateOperation(op);
+  await dialog.updateOperation(op);
+  old.resolve(['previous attempt']);
+  await pending;
+  expect(mockStore.currentNodesByStep.status).toEqual(['retry task']);
+});
+
+it('does not combine an old refresh with a newer Operation from the watch', async () => {
+  const dialog = new PipelineLog({});
+  await dialog.updateOperation(operation('old'), ['old task']);
+  const old = deferred();
+  dialog.fetchTasks = jest.fn().mockReturnValueOnce(old.promise);
+  const pending = dialog.refreshTasks();
+  await dialog.updateOperation(operation('new'), ['new task']);
+  old.resolve(['late old task']);
+  await pending;
+  expect(mockStore.currentOperation.uid).toBe('new');
+  expect(mockStore.currentNodesByStep.status).toEqual(['new task']);
+});
+
+it('ignores responses after unmount and preserves the current shared store', async () => {
+  const dialog = new PipelineLog({});
+  const old = deferred();
+  dialog.fetchTasks = jest.fn().mockReturnValueOnce(old.promise);
+  const pending = dialog.updateOperation(operation('old'));
+  dialog.componentWillUnmount();
+  mockStore.currentOperation = { uid: 'next-dialog' };
+  old.resolve(['late']);
+  await pending;
+  expect(mockStore.currentOperation.uid).toBe('next-dialog');
+  expect(mockStore.currentNodesByStep).toBeUndefined();
+});
+
+it('ignores an initial Operation read after a newer watch snapshot arrives', async () => {
+  const dialog = new PipelineLog({});
+  Object.defineProperty(dialog, 'item', { value: { name: 'operation' } });
+  const old = deferred();
+  global.request = { get: jest.fn().mockReturnValueOnce(old.promise) };
+  const pending = dialog.loadOperation();
+  await dialog.updateOperation(operation('current', 'Succeeded'), ['current']);
+  old.resolve(operation('old'));
+  await pending;
+  expect(mockStore.currentOperation.uid).toBe('current');
+  delete global.request;
+});
+
+it('shows the initial Operation error and retries from the alert', async () => {
+  const dialog = new PipelineLog({});
+  Object.defineProperty(dialog, 'item', { value: { name: 'operation' } });
+  dialog.fetchTasks = jest.fn().mockResolvedValue(['recovered']);
+  global.request = {
+    get: jest
+      .fn()
+      .mockRejectedValueOnce({ reason: 'operation unavailable' })
+      .mockResolvedValueOnce(operation('operation')),
+  };
+
+  await dialog.loadOperation();
+  const alert = dialog.renderContent().props.children[0];
+  expect(alert.props.description).toBe('operation unavailable');
+  await alert.props.action.props.onClick();
+  expect(dialog.state.operationError).toBe('');
+  expect(mockStore.currentNodesByStep.status).toEqual(['recovered']);
+  delete global.request;
+});
+
+it('retains the current task snapshot when a watch fetch fails', async () => {
+  const dialog = new PipelineLog({});
+  const current = operation('current');
+  await dialog.updateOperation(current, ['last successful task']);
+  dialog.fetchTasks = jest
+    .fn()
+    .mockRejectedValueOnce(new Error('task query unavailable'))
+    .mockResolvedValueOnce(['new task']);
+
+  await dialog.updateOperation(current);
+  const alert = dialog.renderContent().props.children[1];
+  expect(alert.props.description).toBe('task query unavailable');
+  expect(mockStore.currentNodesByStep.status).toEqual(['last successful task']);
+  await alert.props.action.props.onClick();
+  expect(dialog.state.taskError).toBe('');
+  expect(mockStore.currentNodesByStep.status).toEqual(['new task']);
 });

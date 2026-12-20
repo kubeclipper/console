@@ -14,6 +14,7 @@
  *  limitations under the License.
  */
 import React from 'react';
+import { config } from 'ace-builds';
 import AceEditor from 'react-ace';
 
 import 'ace-builds/src-noconflict/mode-yaml';
@@ -23,6 +24,8 @@ import 'ace-builds/src-noconflict/keybinding-vscode';
 import 'ace-builds/src-noconflict/ext-searchbox';
 
 import './custom.css';
+
+config.setModuleUrl('ace/mode/yaml_worker', '/worker-yaml.js');
 
 export default function AceEditorWrapper(props) {
   return (

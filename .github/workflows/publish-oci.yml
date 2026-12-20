@@ -1,0 +1,34 @@
+name: Console OCI
+on:
+  push:
+    branches: [master, oci]
+    tags: ['v*', 'oci-qualification-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: console-oci-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '18.20.8'
+          cache: yarn
+      - name: Build Console with workload support
+        run: |
+          corepack enable
+          yarn install --frozen-lockfile
+          bash -e build.sh true
+      - uses: ./.github/actions/publish-console
+        with:
+          token: ${{ github.token }}

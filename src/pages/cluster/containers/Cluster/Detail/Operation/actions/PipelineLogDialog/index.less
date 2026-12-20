@@ -17,6 +17,12 @@
 @import '~styles/variables';
 @import '~styles/mixins';
 
+.dialog-content {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 .container {
   display: flex;
 }
@@ -118,139 +124,141 @@
 }
 
 .LogItem {
-  margin-bottom: 16px;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  overflow: hidden;
-  background: #fff;
+  border-bottom: 1px solid #e3e8ef;
+  color: #25354b;
 }
 
 .LogItem__title {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 16px;
+  gap: 6px 16px;
   width: 100%;
-  min-height: 56px;
-  padding: 12px 16px;
+  min-height: 48px;
+  padding: 10px 12px;
   border: 0;
-  background: #f8fafc;
-  color: #334155;
+  background: transparent;
+  color: inherit;
   text-align: left;
   cursor: pointer;
+  &:disabled {
+    cursor: default;
+  }
+  &:enabled:hover {
+    background: #f6f8fb;
+  }
   &:focus-visible {
     outline: 2px solid #0068ff;
     outline-offset: -2px;
   }
 }
 
-.node-heading {
+.node-heading,
+.logitem_status {
   display: flex;
   align-items: center;
   gap: 10px;
   min-width: 0;
-  strong {
-    flex-shrink: 0;
-    font-size: 14px;
-  }
-}
-
-.node-id {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: #61718a;
   font-size: 12px;
-  color: #8a97a8;
+  overflow-wrap: anywhere;
 }
 
-.logitem_status {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-shrink: 0;
-  font-size: 12px;
-}
-
-.status-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 9px;
-  border-radius: 4px;
-}
-.status-failed {
-  color: #c43540;
-  background: #fff0f0;
-}
-.status-succeeded {
-  color: #22835b;
-  background: #eaf8f0;
-}
-.status-running {
-  color: #346cba;
-  background: #edf4ff;
-}
-.runtime {
-  color: #8a97a8;
+.node-heading strong {
+  font-size: 14px;
+  color: #1f3049;
   font-variant-numeric: tabular-nums;
 }
 
-.log-item-error {
-  margin: 16px;
-  padding: 12px 14px;
-  border: 1px solid #f5d7db;
-  border-radius: 6px;
-  background: #fff7f7;
-  color: #9d303e;
-  pre {
-    margin: 7px 0 0;
-    font-family: inherit;
-    font-size: 13px;
-    line-height: 21px;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
-}
-.error-heading {
-  font-weight: 600;
-  font-size: 13px;
+.node-id {
+  padding-left: 10px;
+  border-left: 1px solid #d7dfe9;
 }
 
-.log-read-error {
-  display: flex;
+.logitem_status {
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+
+.status-failed,
+.status-succeeded,
+.status-running {
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 16px;
-  padding: 8px 12px;
-  border: 1px solid #f1d99f;
-  border-radius: 6px;
-  color: #906617;
-  background: #fffaf0;
+  gap: 5px;
+  font-weight: 500;
+}
+.status-failed {
+  color: #bc303b;
+}
+.status-succeeded {
+  color: #197653;
+}
+.status-running {
+  color: #255dbd;
+}
+.runtime {
+  font-variant-numeric: tabular-nums;
+}
+
+.failure,
+.progress {
+  margin: 0 12px 14px 34px;
+  font-size: 13px;
+  line-height: 21px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.failure {
+  padding-left: 12px;
+  border-left: 3px solid #dc4852;
+  strong {
+    color: #ad2733;
+    font-weight: 600;
+  }
+  code {
+    margin-left: 10px;
+    color: #68778d;
+    font-size: 12px;
+  }
+  span {
+    display: block;
+    margin-top: 2px;
+  }
+}
+
+.progress {
+  color: #53647b;
+  code {
+    margin-right: 8px;
+  }
+}
+
+.LogItem :global(.ant-alert) {
+  margin: 0 12px 14px 34px;
   overflow-wrap: anywhere;
 }
 
 .log-output {
-  margin: 16px;
-  border: 1px solid #263348;
+  margin: 0 12px 16px 34px;
   border-radius: 6px;
-  overflow: hidden;
-  background: #172133;
+  background: #192333;
+  color: #dbe4ef;
 }
 .log-output-title {
-  padding: 9px 14px;
-  border-bottom: 1px solid #2a374d;
-  color: #9eadc4;
+  padding: 10px 16px 0;
+  color: #9fb1c8;
   font-size: 12px;
-  background: #1e2b40;
 }
 .log-item-content {
   max-height: 340px;
   overflow: auto;
   margin: 0;
-  padding: 14px 16px;
-  color: #d3deee;
-  font: 12px/21px ui-monospace, SFMono-Regular, Consolas, monospace;
+  padding: 6px 16px 13px;
+  color: inherit;
+  font: 13px/22px ui-monospace, SFMono-Regular, Consolas, monospace;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   tab-size: 2;
@@ -259,10 +267,4 @@
   display: flex;
   justify-content: center;
   padding: 30px;
-}
-
-.dialog-content {
-  :global(.ant-alert) {
-    margin-bottom: 12px;
-  }
 }

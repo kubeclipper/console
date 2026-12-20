@@ -38,15 +38,15 @@ module.exports = (on, config) => {
   const conf = getConfig();
   // eslint-disable-next-line no-unused-vars
   const { baseUrl, translate, env = {} } = conf;
-  if (baseUrl) {
+  if (baseUrl && !config.baseUrl) {
     config.baseUrl = baseUrl;
   }
   if (translate) {
     config.env.translate = translate;
   }
   config.env = {
-    ...(config.env || {}),
     ...env,
+    ...(config.env || {}),
   };
 
   require('@cypress/code-coverage/task')(on, config);

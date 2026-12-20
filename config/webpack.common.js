@@ -14,6 +14,7 @@
  *  limitations under the License.
  */
 const webpack = require('webpack');
+const CopyWebpackPlugin = require('copy-webpack-plugin');
 const { normalize, resolve } = require('path');
 
 const root = (path) => resolve(__dirname, `../${path}`);
@@ -88,7 +89,17 @@ module.exports = {
         resources: root('src/resources'),
       },
     },
-    plugins: [new webpack.IgnorePlugin(/^\.\/locale$/, /moment$/)],
+    plugins: [
+      new webpack.IgnorePlugin(/^\.\/locale$/, /moment$/),
+      new CopyWebpackPlugin({
+        patterns: [
+          {
+            from: require.resolve('ace-builds/src-noconflict/worker-yaml.js'),
+            to: 'worker-yaml.js',
+          },
+        ],
+      }),
+    ],
     externals: {
       _config: 'global_config',
     },

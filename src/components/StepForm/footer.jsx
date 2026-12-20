@@ -107,11 +107,11 @@ export default function Footer(props) {
     <div className={classnames(styles.footer, 'step-footer')}>
       <div className={classnames(styles['footer-left'])}>{}</div>
       <div className={classnames(styles.btns)}>
-        <Cancel />
-        <PrevBtn />
-        <NextBtn />
-        <Confirm />
-        <CreateQuickly />
+        {Cancel()}
+        {PrevBtn()}
+        {NextBtn()}
+        {Confirm()}
+        {CreateQuickly()}
       </div>
     </div>
   );

@@ -14,6 +14,7 @@
  *  limitations under the License.
  */
 import { observer } from 'mobx-react';
+import { cloneDeep } from 'lodash';
 import { ModalAction } from 'containers/Action';
 import { rootStore } from 'stores';
 import { isDisableByProviderType } from 'utils';
@@ -80,7 +81,9 @@ class SaveAsTemplate extends ModalAction {
   }
 
   onSubmit = (values) => {
-    const { component, pluginName, pluginVersion, pluginCategory } = this.item;
+    const { component: source, pluginName, pluginVersion, pluginCategory } =
+      this.item;
+    const component = cloneDeep(source);
 
     const params = {
       ...values,
@@ -100,7 +103,7 @@ class SaveAsTemplate extends ModalAction {
     }
 
     if (pluginName === 'kubernetes') {
-      component.addons.forEach((addon) => {
+      component.addons?.forEach((addon) => {
         if (decryptCategory.includes(addon.name)) {
           decryptKeys.forEach((key) => {
             addon.config[key] = safeAtob(addon.config[key]);

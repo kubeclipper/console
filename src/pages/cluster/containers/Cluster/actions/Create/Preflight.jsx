@@ -16,6 +16,7 @@
 
 import React from 'react';
 import { Alert, Button, Card, Checkbox, Table, Tag } from 'antd';
+import styles from './index.less';
 
 function statusTag(status) {
   switch (status) {
@@ -49,7 +50,7 @@ function renderMetric(checks, name) {
 }
 
 export default function Preflight({ result, onRetry, onAccept }) {
-  const { report, loading, error, accepted } = result;
+  const { report, plan, loading, error, accepted } = result;
   const checking = loading || (!report && !error);
   const columns = [
     {
@@ -105,6 +106,19 @@ export default function Preflight({ result, onRetry, onAccept }) {
       }
     >
       {error && <Alert type="error" showIcon message={error} />}
+      {plan?.components?.length > 0 && (
+        <dl className={styles.preflightPlan} aria-label={t('OCI artifact plan')}>
+          {plan.components.map(({ slot, name, version, arch }) => (
+            <div key={slot}>
+              <dt>{name}</dt>
+              <dd>
+                {version}{' '}
+                <span className={styles.preflightArch}>{arch || plan.arch}</span>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
       {report && (
         <Table
           size="small"

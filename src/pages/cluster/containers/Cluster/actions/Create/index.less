@@ -18,6 +18,52 @@
 
 @footer-height: 50px;
 
+.cluster-preflight {
+  margin-bottom: 16px;
+}
+
+.cluster-preflight-metric {
+  margin-bottom: 4px;
+  overflow-wrap: anywhere;
+}
+
+.preflightPlan dt,
+.preflightArch {
+  color: rgba(0, 0, 0, 0.65);
+}
+
+.preflightPlan {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px 24px;
+  margin: 16px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid #f0f0f0;
+
+  > div {
+    display: grid;
+    grid-template-columns: 92px minmax(0, 1fr);
+    gap: 8px;
+    overflow-wrap: anywhere;
+  }
+
+  dd {
+    margin: 0;
+  }
+
+  @media (max-width: 1050px) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  @media (max-width: 720px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.preflightArch {
+  margin-left: 4px;
+}
+
 :global {
   .cluster-create {
     height: calc(100vh - @header-height - @breadcrumb-height - @footer-height);
@@ -39,18 +85,6 @@
 
     .step-footer {
       position: fixed;
-    }
-
-    .cluster-preflight {
-      margin: 16px 32px;
-
-      .cluster-preflight-metric + .cluster-preflight-metric {
-        margin-top: 8px;
-      }
-
-      .ant-checkbox-wrapper {
-        margin-top: 16px;
-      }
     }
   }
 }

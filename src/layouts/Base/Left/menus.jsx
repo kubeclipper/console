@@ -33,13 +33,14 @@ const { SubMenu } = Menu;
  * filter menu by permission
  * @returns
  */
-const menu = () => {
+const menu = (config) => {
   const menus = renderMenu(i18n.t);
   const navs = [];
 
   menus.forEach((item) => {
     if (item.children) {
       const filteredChild = item.children.filter((child) =>
+        (!child.feature || config?.[child.feature] === true) &&
         globals.checkMenuItem(child, (params) => globals.hasPermission(params))
       );
 
@@ -70,14 +71,14 @@ const checkPath = (path, targetPath) => {
  * @param {*} path
  * @returns
  */
-const getCurrentMenu = (path) => {
-  const item = menu().find((it) => checkPath(it.path, path));
+const getCurrentMenu = (path, config) => {
+  const item = menu(config).find((it) => checkPath(it.path, path));
 
   if (item) {
     return [item];
   }
 
-  for (const detail of menu()) {
+  for (const detail of menu(config)) {
     if (detail.children) {
       const current = detail.children.find((it) => checkPath(it.path, path));
 
@@ -130,7 +131,7 @@ function Menus() {
   const { collapsed, hover, openKeys, currentRoutes } = state;
   const { pathname } = Routes.location;
 
-  const menus = getCurrentMenu(pathname);
+  const menus = getCurrentMenu(pathname, rootStore.config);
 
   useDeepCompareEffect(() => {
     setState({
@@ -197,7 +198,7 @@ function Menus() {
   const selectedKeys = getSelectedKeys(currentRoutes);
   const newOpenKeys = openKeys.length === 0 ? toJS(defaultOpenKeys) : openKeys;
 
-  const menuItems = menu()
+  const menuItems = menu(rootStore.config)
     .map((item) => renderMenuItem(item))
     .filter((it) => it !== null);
 

@@ -111,7 +111,7 @@ export default function IpInput(props) {
   }
 
   const onKeyUp = (e, index) => {
-    const currentInputValue = itemsRef.current[index].props.value;
+    const currentInputValue = e.currentTarget.value;
     if (currentInputValue === '' && getKeyCode(e) === 8) {
       flagRef.current++;
 

@@ -70,3 +70,15 @@ Follow [Contribution Rules](https://github.com/kubeclipper/community) to commit 
 2. [How To Develop](./docs/1-ready-to-work.md)
 3. [I18n](./docs/3-I18n-introduction.md)
 4. [E2E & Unit Test](./docs/4-test.md)
+
+### Console OCI packages
+
+The Console OCI workflow builds the frontend and Caddy for Linux amd64 and arm64.
+A push to master or oci, a manual run or an oci-qualification-* tag publishes
+`ghcr.io/<owner>/console/package-v2-bootstrap-console:v2.0.0-oci.<12-character-commit>`.
+Version tags use their own version. The local composite action pins the shared
+KubeClipper OCI encoder. Update its commit only after validating the package format.
+
+Allow public pulls of the package for cross-repository CI. Use the verified index
+digest from the job summary and the full Console commit in the KC inventory.
+KC performs release verification and ACR distribution.

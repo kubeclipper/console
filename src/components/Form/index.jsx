@@ -417,19 +417,10 @@ export default class BaseForm extends React.Component {
     });
   };
 
-  checkFormInputForAsync = async (isPrev) => {
-    // eslint-disable-next-line react/no-unused-state
-    await this.setState({ isPrev: !!isPrev });
-    try {
-      const validValues = await this.formRef.current.validateFields();
-      await this.updateContext(validValues);
-      return Promise.resolve(validValues);
-    } catch (err) {
-      const { errorFields } = err;
-      if (errorFields?.length) {
-        return Promise.reject(err);
-      }
-    }
+  checkFormInputForAsync = async () => {
+    await this.formReady;
+    await new Promise((resolve) => this.setState({ isPrev: false }, resolve));
+    return this.formRef.current.validateFields();
   };
 
   updateDefaultValue = () => {
