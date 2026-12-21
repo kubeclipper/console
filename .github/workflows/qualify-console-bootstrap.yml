@@ -1,0 +1,34 @@
+name: Stage Console bootstrap for KC qualification
+on:
+  push:
+    branches:
+      - verify/kc20-0856-console
+    paths:
+      - .github/workflows/qualify-console-bootstrap.yml
+permissions:
+  contents: read
+  packages: write
+jobs:
+  stage:
+    if: github.repository == 'kubeclipper/console'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: imjasonh/setup-crane@v0.7
+      - name: Stage the exact Console package verified by the ACR rehearsal
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          digest=sha256:20bacb96dd9be43c1e10378666556af825659942a5cb8db6cfc3c406ada54e75
+          source="registry.cn-hangzhou.aliyuncs.com/kubeclipper-release/package-console@$digest"
+          target=ghcr.io/kubeclipper/package-console:v2.0.0-test.a86beac
+          authdir="$(mktemp -d)"
+          trap 'rm -rf "$authdir"' EXIT
+          export DOCKER_CONFIG="$authdir"
+          printf '%s' "$GH_TOKEN" | crane auth login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          got="$(crane digest "$target" 2>/dev/null || true)"
+          if [[ -z "$got" ]]; then crane copy "$source" "$target"; else [[ "$got" == "$digest" ]]; fi
+          mkdir "$authdir/anonymous"
+          export DOCKER_CONFIG="$authdir/anonymous"
+          [[ "$(crane digest "$target")" == "$digest" ]]
