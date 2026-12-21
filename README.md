@@ -8,7 +8,7 @@ KubeClipper console is the web for [KubeClipper](https://github.com/kubeclipper/
 
 #### Node.js
 
-Console is written using Javascript. If you don't have a Node.js development environment, please [set it up](https://nodejs.org/en/download/). The minimum version required is `18.x`.
+Console is written using Javascript. If you don't have a Node.js development environment, please [set it up](https://nodejs.org/en/download/). CI uses Node.js `22.x`.
 
 #### Yarn
 
@@ -73,12 +73,15 @@ Follow [Contribution Rules](https://github.com/kubeclipper/community) to commit 
 
 ### Console OCI packages
 
-The Console OCI workflow builds the frontend and Caddy for Linux amd64 and arm64.
-A push to master or oci, a manual run or an oci-qualification-* tag publishes
-`ghcr.io/<owner>/console/package-v2-bootstrap-console:v2.0.0-oci.<12-character-commit>`.
-Version tags use their own version. The local composite action pins the shared
-KubeClipper OCI encoder. Update its commit only after validating the package format.
+The Console OCI workflow packages the frontend and Caddy for Linux amd64 and
+arm64. It runs `bash build.sh true` to verify and include the Kube-Console
+workload microfrontend under `dist/kube`. When updating that bundle, update
+the source and checksum in `build.sh` together.
 
-Allow public pulls of the package for cross-repository CI. Use the verified index
-digest from the job summary and the full Console commit in the KC inventory.
-KC performs release verification and ACR distribution.
+Each push to master publishes `ghcr.io/<owner>/package-console:latest`.
+Release tags publish to the same package with their own version. Qualification
+builds use candidate tags in that package. Pull requests run the
+workload-enabled build without publishing.
+
+The local composite action pins the shared KubeClipper OCI encoder. Update its
+commit only after validating the package format.

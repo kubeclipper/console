@@ -11,8 +11,9 @@ if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
 fi
 export KC_PACKAGE_STAGING_TAG="candidate-$GITHUB_SHA-$version"
 test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-jq -e --arg sha "$GITHUB_SHA" '.commit_ref == $sha' dist/version.json
+jq -e --arg sha "$GITHUB_SHA" '.commit_ref == $sha and .add_workload == "true"' dist/version.json
 test -s dist/index.html
+test -s dist/kube/index.html
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
