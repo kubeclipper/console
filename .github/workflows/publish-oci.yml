@@ -10,7 +10,7 @@ permissions:
   packages: write
 
 concurrency:
-  group: console-oci-${{ github.sha }}
+  group: console-oci-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
