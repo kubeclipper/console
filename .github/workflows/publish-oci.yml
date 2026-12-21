@@ -1,8 +1,10 @@
 name: Console OCI
 on:
   push:
-    branches: [master, oci]
+    branches: [master]
     tags: ['v*', 'oci-qualification-*']
+  pull_request:
+    branches: [master]
   workflow_dispatch:
 
 permissions:
@@ -22,13 +24,14 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version: '18.20.8'
+          node-version-file: '.node-version'
           cache: yarn
       - name: Build Console with workload support
         run: |
           corepack enable
           yarn install --frozen-lockfile
-          bash -e build.sh true
+          bash build.sh true
       - uses: ./.github/actions/publish-console
+        if: github.event_name != 'pull_request'
         with:
           token: ${{ github.token }}
