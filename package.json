@@ -33,7 +33,8 @@
     "release": "standard-version",
     "pre-commit": "lint-staged",
     "commit-msg": "commitlint --config .commitlintrc.js -e",
-    "prepare": "husky install"
+    "prepare": "husky install",
+    "test:smoke:oci": "node tests/smoke/console.js"
   },
   "lint-staged": {
     "*.{js,jsx}": [
@@ -96,6 +97,7 @@
     "mochawesome": "^6.2.2",
     "mochawesome-merge": "^4.2.0",
     "mochawesome-report-generator": "^5.2.0",
+    "playwright": "1.59.1",
     "postcss-less": "^2.0.0",
     "postcss-loader": "^3.0.0",
     "react-css-modules": "^4.7.7",

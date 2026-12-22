@@ -1,13 +1,13 @@
 import { LinkAction } from 'containers/Action';
 import { setLocalStorageItem } from 'utils/localStorage';
 import cookie from 'utils/cookie';
+import { workloadEnabled } from 'core/workload';
 
 export default class LinkLog extends LinkAction {
   static allowed() {
-    const { env: { ADD_WORKLOAD = '' } = {} } = process.env;
     const module = 'clusters';
     return Promise.resolve(
-      ADD_WORKLOAD &&
+      workloadEnabled &&
         (globals.hasPermission({ module, action: 'access' }) ||
           globals.hasPermission({ module, action: 'edit' }))
     );

@@ -76,7 +76,13 @@ Follow [Contribution Rules](https://github.com/kubeclipper/community) to commit 
 The Console OCI workflow packages the frontend and Caddy for Linux amd64 and
 arm64. It runs `bash build.sh true` to verify and include the Kube-Console
 workload microfrontend under `dist/kube`. When updating that bundle, update
-the source and checksum in `build.sh` together.
+the reviewed OSS bundle checksum in `build.sh`. Builds fail if the bytes at
+the OSS URL no longer match the checksum.
+
+The publishing job checks the production build in Chromium with local API
+fixtures before pushing packages. Run it locally after `bash build.sh true`
+with `yarn playwright install --with-deps --only-shell chromium` and
+`yarn test:smoke:oci`.
 
 Each push to master publishes `ghcr.io/<owner>/package-console:latest`.
 Release tags publish to the same package with their own version. Qualification

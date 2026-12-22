@@ -47,6 +47,8 @@ module.exports = methods.reduce(
   }
 );
 
+let pendingRefresh;
+
 async function checkToken(callback) {
   const token = getLocalStorageItem('token') || '';
 
@@ -67,12 +69,37 @@ async function checkToken(callback) {
     // ahead of 10 minutes refresh token, aviod time difference between client and server
     const TIME_DELAY = 10 * 60 * 1000;
     if (expires <= current + TIME_DELAY) {
-      const resp = await rootStore.getNewToken(token);
-
-      setLocalStorageItem('token', resp, resp.refreshExpire);
-      setLocalStorageItem('access_token', resp.token, resp.refreshExpire);
-
-      return callback();
+      if (
+        !pendingRefresh ||
+        pendingRefresh.refreshToken !== token.refreshToken
+      ) {
+        const refresh = {
+          refreshToken: token.refreshToken,
+          promise: rootStore
+            .getNewToken(token)
+            .then((resp) => {
+              if (
+                getLocalStorageItem('token')?.refreshToken !==
+                token.refreshToken
+              ) {
+                throw new Error(
+                  'The login session changed during token refresh'
+                );
+              }
+              setLocalStorageItem('token', resp, resp.refreshExpire);
+              setLocalStorageItem(
+                'access_token',
+                resp.token,
+                resp.refreshExpire
+              );
+            })
+            .finally(() => {
+              if (pendingRefresh === refresh) pendingRefresh = undefined;
+            }),
+        };
+        pendingRefresh = refresh;
+      }
+      await pendingRefresh.promise;
     }
   }
 
@@ -95,7 +122,6 @@ function buildRequest({
   handler,
 }) {
   let requestURL = createURL(url, method);
-  const token = getToken();
   const withoutToken = get(options, 'withoutToken', false);
 
   const request = merge(
@@ -105,7 +131,6 @@ function buildRequest({
       credentials: 'include',
       headers: {
         'content-type': 'application/json',
-        ...(withoutToken || !token ? {} : { Authorization: `Bearer ${token}` }),
       },
     },
     options
@@ -145,6 +170,15 @@ function buildRequest({
   }
 
   function doFetch() {
+    const token = withoutToken ? '' : getToken();
+    if (
+      token &&
+      !Object.keys(request.headers).some(
+        (key) => key.toLowerCase() === 'authorization'
+      )
+    ) {
+      request.headers.Authorization = `Bearer ${token}`;
+    }
     return fetch(requestURL, request).then((resp) =>
       responseHandler(resp, reject, request)
     );

@@ -2,6 +2,10 @@
 set -euo pipefail
 
 ADD_WORKLOAD=${1:-false}
+case "$ADD_WORKLOAD" in
+    true|false) ;;
+    *) echo 'Usage: bash build.sh [true|false]' >&2; exit 2 ;;
+esac
 echo "Add WorkLoad = $ADD_WORKLOAD"
 
 # 软件版本信息
@@ -49,7 +53,10 @@ if [[ $ADD_WORKLOAD == true ]]; then
     workload_sha256=b25bb7fc323d7ecb224b529686b842db135d9710add75df7b1fa7feef98220af
     curl --fail --silent --show-error --location --proto '=https' --retry 4 --connect-timeout 15 --max-time 120 \
         "$workload_url" -o "$workload_dir/kube-console.tar.gz"
-    (cd "$workload_dir"; echo "$workload_sha256  kube-console.tar.gz" | sha256sum -c -)
+    if ! (cd "$workload_dir"; echo "$workload_sha256  kube-console.tar.gz" | sha256sum -c -); then
+        echo 'Kube-Console on OSS does not match the reviewed checksum.' >&2
+        exit 1
+    fi
     mkdir dist/kube
     tar -xzf "$workload_dir/kube-console.tar.gz" --no-same-owner --no-same-permissions -C dist/kube
     test -s dist/kube/index.html

@@ -18,6 +18,8 @@ concurrency:
 jobs:
   publish:
     runs-on: ubuntu-24.04
+    env:
+      CYPRESS_INSTALL_BINARY: '0'
     steps:
       - uses: actions/checkout@v7
         with:
@@ -31,6 +33,10 @@ jobs:
           corepack enable
           yarn install --frozen-lockfile
           bash build.sh true
+      - name: Check the built Console in Chromium
+        run: |
+          yarn playwright install --with-deps --only-shell chromium
+          yarn test:smoke:oci
       - uses: ./.github/actions/publish-console
         if: github.event_name != 'pull_request'
         with:
