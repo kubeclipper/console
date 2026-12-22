@@ -19,6 +19,7 @@ import SubContent from 'layouts/Blank/microContent';
 import E404 from 'components/E404';
 import { lazy } from 'react';
 import { homePageRoute } from 'utils';
+import { workloadEnabled } from './workload';
 
 const Oauth = lazy(() =>
   import(/* webpackChunkName: "oauth" */ 'oauth/App.jsx')
@@ -80,7 +81,7 @@ export default [
       },
       {
         path: '/kube',
-        component: SubContent,
+        component: workloadEnabled ? SubContent : E404,
       },
       {
         path: '*',

@@ -27,6 +27,7 @@ import i18n from './i18n';
 import { routingStore, rootStore } from 'stores';
 import GlobalValue from './global';
 import { registerMicroApps, start } from 'qiankun';
+import { workloadEnabled } from './workload';
 
 require('@babel/polyfill');
 
@@ -73,9 +74,10 @@ const render = (component) => {
 const initApps = (apps) => {
   render(<App rootStore={rootStore} history={history} />);
 
-  registerMicroApps(apps);
-
-  start();
+  if (workloadEnabled) {
+    registerMicroApps(apps);
+    start();
+  }
 };
 
 export default class Common {
