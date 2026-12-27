@@ -166,6 +166,11 @@ describe('OCI candidate create wizard', () => {
       { timeout: 10000 }
     ).click();
     selectRegistry(registry);
+    cy.intercept({
+      method: 'POST',
+      pathname: clusters,
+      query: { dryRun: 'true' },
+    }).as('reviewPreflight');
     cy.clickStepActionNextButton('step-next');
     cy.clickStepActionNextButton('step-next');
 
@@ -173,11 +178,22 @@ describe('OCI candidate create wizard', () => {
       'contain.text',
       getTitle('Confirm Config')
     );
-    cy.get('#form-item-col-cluster').within(() => {
-      cy.contains(getTitle('Image Registry')).should('be.visible');
-      cy.contains(registry).should('be.visible');
-      cy.contains(getTitle('K8S Version')).should('be.visible');
-      cy.contains(version).should('be.visible');
+    cy.wait('@reviewPreflight', { responseTimeout: 80000 })
+      .its('response.statusCode')
+      .should('equal', 200);
+    cy.get('.cluster-preflight tr[data-row-key]').should('exist');
+
+    // The preflight report above the review can be taller than the viewport.
+    const review = '#form-item-col-cluster';
+    [
+      getTitle('Image Registry'),
+      registry,
+      'http://127.0.0.1:1',
+      getTitle('K8S Version'),
+      version,
+    ].forEach((text) => {
+      cy.get(review).contains(text).scrollIntoView();
+      cy.get(review).contains(text).should('be.visible');
     });
   });
 

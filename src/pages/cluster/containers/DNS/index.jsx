@@ -30,6 +30,7 @@ const phaseLabels = {
 const selectedUIDs = (row) => row?.spec?.clusterUIDs || [];
 const recordAddresses = (record) => record?.parseRecord?.map(({ type, ip }) => ({ type, ip })) || [];
 const sameSet = (left, right) => left.length === right.length && left.every((value) => right.includes(value));
+const normalizedName = (value) => value?.toLowerCase().replace(/\.$/, '');
 const hostnameFor = (host, domain) => host === '@' ? domain : `${host}.${domain}`;
 const selectionLabel = (row, uid) => row.status?.syncTargets?.find((target) => target.clusterUID === uid)?.clusterName || uid;
 
@@ -121,6 +122,15 @@ function DNSPage({ match, history }) {
     };
   }, [allowed, load]);
 
+  const refresh = async () => {
+    try {
+      setData(await load());
+      setError(null);
+    } catch (failure) {
+      setError(failure);
+    }
+  };
+
   const isDeleting = (row) => !!(row?.metadata?.deletionTimestamp || row?.spec?.deleteRequested);
   const restricted = (row) => !!row?.status?.targetsRestricted;
   const current = data?.path === path ? data.value : null;
@@ -179,24 +189,37 @@ function DNSPage({ match, history }) {
         if (name) history.push(listPath);
       }
     } catch (failure) {
-      if (failure.status === 409) setEditor({ ...editor, stale: true });
+      if (failure.status === 409) {
+        if (kind === 'deleteDomain' || kind === 'deleteRecord') {
+          setEditor(null);
+          setNotice(t('DNS data changed. Review the latest version before deleting.'));
+          await refresh();
+          return;
+        }
+        // Record creation is versioned. Only the server's duplicate-host
+        // conflict can be resolved by renaming without reloading the domain.
+        const host = normalizedName(values.host);
+        const duplicateHost = kind === 'add' && failure.reason?.endsWith(`: record "${host}" already exists`);
+        if (kind === 'create' || duplicateHost) {
+          const field = kind === 'create' ? 'name' : 'host';
+          const message = t(kind === 'create' ? 'This DNS domain already exists.' : 'This DNS record already exists.');
+          setEditor({ ...editor, duplicate: { name: normalizedName(values[field]), message } });
+          form.setFields([{ name: field, errors: [message] }]);
+          return;
+        }
+        if (row) setEditor({ ...editor, stale: true });
+      }
       setFormError(failure);
       return;
     } finally {
       setSaving(false);
     }
     setEditor(null);
-    if (kind !== 'deleteDomain' || !name) {
-      try {
-        setData(await load());
-      } catch (failure) {
-        setError(failure);
-      }
-    }
+    if (kind !== 'deleteDomain' || !name) await refresh();
   };
 
   const reloadVersion = async () => {
-    if (saving) return;
+    if (saving || !editor?.stale || !editor.row) return;
     const { kind, row, record } = editor;
     const draft = form.getFieldsValue();
     setSaving(true);
@@ -260,6 +283,14 @@ function DNSPage({ match, history }) {
 
   if (!allowed) return null;
 
+  const duplicateRule = {
+    validator: (_, value) => {
+      const { duplicate } = editor || {};
+      return duplicate && normalizedName(value) === duplicate.name
+        ? Promise.reject(new Error(duplicate.message))
+        : Promise.resolve();
+    },
+  };
   const deleting = isDeleting(current);
   const deleteEditor = ['deleteRecord', 'deleteDomain'].includes(editor?.kind);
   const unbound = editor?.kind === 'settings' ? selectedUIDs(editor.row).filter((uid) => !clusterSelection.includes(uid)) : [];
@@ -355,7 +386,7 @@ function DNSPage({ match, history }) {
           <Alert
             type="error"
             showIcon
-            message={formError.status === 409 ? t('DNS data changed. Reload the latest version before submitting again.') : formError.message || t('Could not save DNS changes')}
+            message={formError.status === 409 && editor?.stale ? t('DNS data changed. Reload the latest version before submitting again.') : formError.message || t('Could not save DNS changes')}
             action={editor?.stale ? <Button onClick={reloadVersion}>{t('Reload latest DNS version')}</Button> : null}
           />
         )}
@@ -381,7 +412,7 @@ function DNSPage({ match, history }) {
         ) : (
           <Form form={form} layout="vertical" onFinish={save} preserve={false}>
             {editor?.kind === 'create' && (
-              <Form.Item name="name" label={t('Name')} rules={[{ required: true }]}><Input /></Form.Item>
+              <Form.Item name="name" label={t('Name')} rules={[{ required: true }, duplicateRule]}><Input /></Form.Item>
             )}
             {['create', 'settings'].includes(editor?.kind) && (
               <Form.Item name="description" label={t('Description')}><Input.TextArea /></Form.Item>
@@ -396,7 +427,7 @@ function DNSPage({ match, history }) {
                 description={unbound.map((uid) => selectionLabel(editor.row, uid)).join(', ')} />
             )}
             {editor?.kind === 'add' && (
-              <Form.Item name="host" label={t('DNS host')} rules={[{ required: true }, { pattern: /^(@|[a-z0-9-]+(\.[a-z0-9-]+)*)$/i, message: t('Enter a relative DNS host name') }]} extra={t('Use @ for the domain itself.')}>
+              <Form.Item name="host" label={t('DNS host')} rules={[{ required: true }, { pattern: /^(@|[a-z0-9-]+(\.[a-z0-9-]+)*)$/i, message: t('Enter a relative DNS host name') }, duplicateRule]} extra={t('Use @ for the domain itself.')}>
                 <Input />
               </Form.Item>
             )}

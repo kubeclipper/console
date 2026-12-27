@@ -4,7 +4,13 @@ const http = require('node:http');
 const path = require('node:path');
 const { chromium } = require('playwright');
 
-const dist = path.resolve(__dirname, '../../dist');
+const dns = require('./dns');
+const exerciseBackupSpace = require('./backup-space');
+
+const dist = path.resolve(
+  process.env.CONSOLE_SMOKE_DIST || path.join(__dirname, '../../dist')
+);
+const dnsOnly = process.argv.includes('--dns-only');
 const workloadExpected = !process.argv.includes('--without-workload');
 const core = '/apis/api/core.kubeclipper.io/v1';
 const config = '/apis/api/config.kubeclipper.io/v1';
@@ -28,7 +34,9 @@ function serveDist(req, res) {
   const { pathname } = new URL(req.url, 'http://localhost');
   const target = path.resolve(
     dist,
-    pathname.includes('.') ? `.${pathname}` : 'index.html'
+    pathname.includes('.') && !pathname.startsWith('/cluster/dns/')
+      ? `.${pathname}`
+      : 'index.html'
   );
   if (!target.startsWith(`${dist}${path.sep}`)) {
     res.writeHead(404).end();
@@ -87,13 +95,14 @@ const node = {
   },
 };
 
-async function exercise(browser, origin) {
+async function exercise(browser, origin, dnsFixture) {
   const context = await browser.newContext();
   context.setDefaultTimeout(15000);
   await context.addCookies([{ name: 'lang', value: 'en', url: origin }]);
   let refreshCount = 0;
   let preflightCount = 0;
   const sessionHeaders = [];
+  await context.routeWebSocket('**/*', (socket) => socket.close());
   await context.route('**/*', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -101,6 +110,10 @@ async function exercise(browser, origin) {
     const endpoint = url.pathname;
     if (!endpoint.startsWith('/apis/')) return route.continue();
     const reply = (json) => route.fulfill({ json });
+    if (dnsFixture) {
+      const response = dnsFixture(request, url);
+      if (response) return route.fulfill(response);
+    }
     if (endpoint === '/apis/oauth/login') return reply(login);
     if (endpoint === '/apis/oauth/token') {
       refreshCount++;
@@ -120,6 +133,7 @@ async function exercise(browser, origin) {
             annotations: {
               'kubeclipper.io/role-template-rules': JSON.stringify({
                 clusters: ['access', 'edit', 'create'],
+                ...(dnsFixture && { dns: dnsFixture.permissions }),
               }),
             },
           },
@@ -208,6 +222,11 @@ async function exercise(browser, origin) {
   });
 
   const page = await context.newPage();
+  if (dnsFixture) {
+    await dns.exercise(context, page, origin, dnsFixture);
+    await context.close();
+    return;
+  }
   await page.goto(`${origin}/auth/login`);
   await page.locator('#normal_login_username').fill('smoke');
   await page.locator('#normal_login_password').fill('fixture-password');
@@ -244,6 +263,13 @@ async function exercise(browser, origin) {
   await page.locator('[data-action=step-confirm]:enabled').waitFor();
   assert.ok(preflightCount > 0);
   process.stdout.write('Cluster wizard accepted the preflight\n');
+
+  await exerciseBackupSpace(page, {
+    origin,
+    core,
+    nodeName,
+    confirmation: { schemaVersion: 'v1', planDigest, warningDigest },
+  });
 
   await page.goto(`${origin}/cluster`);
   await page.getByText(clusterName, { exact: true }).first().waitFor();
@@ -291,6 +317,8 @@ async function main() {
     await fs.readFile(path.join(dist, 'version.json'), 'utf8')
   );
   assert.equal(version.add_workload, String(workloadExpected));
+  if (process.env.CONSOLE_SMOKE_SHA)
+    assert.equal(version.commit_ref, process.env.CONSOLE_SMOKE_SHA);
   if (!workloadExpected) {
     await assert.rejects(fs.access(path.join(dist, 'kube/index.html')), {
       code: 'ENOENT',
@@ -300,8 +328,12 @@ async function main() {
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   let browser;
   try {
-    browser = await chromium.launch();
-    await exercise(browser, `http://127.0.0.1:${server.address().port}`);
+    browser = await chromium.launch({
+      executablePath: process.env.CONSOLE_SMOKE_CHROMIUM,
+    });
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    if (!dnsOnly) await exercise(browser, origin);
+    await exercise(browser, origin, dns.fixture(core, config));
   } finally {
     await browser?.close();
     server.close();
