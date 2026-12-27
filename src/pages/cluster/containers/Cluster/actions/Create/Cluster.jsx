@@ -34,6 +34,7 @@ import KeyValueInput from 'components/FormItem/KeyValueInput';
 import { versionCompare } from 'utils';
 import { find, filter, get } from 'lodash';
 import { registryAddress, registryAddressError } from 'utils/registry';
+import request from 'utils/request';
 
 const cidrRegex = require('cidr-regex');
 
@@ -47,7 +48,7 @@ const {
 
 @observer
 export default class Cluster extends BaseForm {
-  async init() {
+  init() {
     this.store = clusterStore;
     this.nodeStore = nodeStore;
     this.regionStore = regionStore;
@@ -58,8 +59,14 @@ export default class Cluster extends BaseForm {
       this.loadRegistries(),
       this.loadCreationMetadata(),
     ]);
-    await Promise.all([this.getBackupPoint(), this.formReady]);
   }
+
+  componentDidMount() {
+    super.componentDidMount();
+    this.loadBackupPoints();
+  }
+
+  unMountActions = () => this.backupPointRequest?.abort();
 
   allowed = () => Promise.resolve();
 
@@ -88,9 +95,61 @@ export default class Cluster extends BaseForm {
     };
   }
 
-  async getBackupPoint() {
-    await this.backupPointStore.fetchList();
+  async loadBackupPoints() {
+    this.backupPointRequest?.abort();
+    const controller = new AbortController();
+    const { signal } = controller;
+    this.backupPointRequest = controller;
+    this.setState({ backupPointStatus: 'loading' });
+    try {
+      // The wizard owns this snapshot. Reading through fetchList would reset
+      // the shared Backup Space page before the request even finishes.
+      const result = await request.get(
+        this.backupPointStore.getListUrl(),
+        { limit: -1, page: 1 },
+        { signal }
+      );
+      if (signal.aborted) return;
+      if (result?.items !== null && !Array.isArray(result?.items)) {
+        throw new Error('Invalid backup space list');
+      }
+      const backupPointOptions = this.backupPointStore.getListData(
+        result,
+        ({ metadata: { name } }) => ({ value: name, label: name })
+      );
+      this.setState({ backupPointStatus: 'loaded', backupPointOptions });
+    } catch (error) {
+      if (!signal.aborted) {
+        this.setState({
+          backupPointStatus: [401, 403].includes(error?.status)
+            ? 'forbidden'
+            : 'error',
+        });
+      }
+    }
   }
+
+  backupPointValidationMessage(value) {
+    if (!value) return null;
+    if (this.state.backupPointStatus !== 'loaded') {
+      return t('The selected backup space must be verified before continuing.');
+    }
+    return this.getBackupPointOptions.some((option) => option.value === value)
+      ? null
+      : t(
+          'The selected backup space no longer exists. Select another backup space.'
+        );
+  }
+
+  checkBackupPoint = (_, value) => {
+    const message = this.backupPointValidationMessage(value);
+    return message ? Promise.reject(message) : Promise.resolve();
+  };
+
+  clearBackupPoint = () => {
+    this.updateFormValue('backupPoint', undefined);
+    this.updateContext({ backupPoint: undefined });
+  };
 
   async loadCreationMetadata() {
     try {
@@ -194,11 +253,35 @@ export default class Cluster extends BaseForm {
   };
 
   get getBackupPointOptions() {
-    const options = (this.backupPointStore.list.data || []).map((item) => ({
-      value: item.name,
-      label: item.name,
-    }));
-    return options;
+    return this.state.backupPointStatus === 'loaded'
+      ? this.state.backupPointOptions
+      : [];
+  }
+
+  get backupPointExtra() {
+    const { backupPointStatus } = this.state;
+    const { backupPoint } = this.props.context;
+    const canRetry = backupPointStatus === 'error';
+    let message;
+    if (canRetry) {
+      message = t('Unable to load backup spaces.');
+    } else if (backupPointStatus === 'forbidden') {
+      message = t('You do not have permission to view backup spaces.');
+    } else if (backupPointStatus === 'loaded') {
+      message = this.backupPointValidationMessage(backupPoint);
+    }
+    return message ? (
+      <span>
+        {message}{' '}
+        {canRetry && (
+          <a onClick={() => this.loadBackupPoints()}>{t('Retry')}</a>
+        )}
+        {canRetry && backupPoint && ' '}
+        {backupPoint && (
+          <a onClick={this.clearBackupPoint}>{t('Clear backup space')}</a>
+        )}
+      </span>
+    ) : null;
   }
 
   get registryOptions() {
@@ -818,6 +901,10 @@ export default class Cluster extends BaseForm {
           label: t('Backup Space'),
           type: 'select',
           options: this.getBackupPointOptions,
+          disabled: this.state.backupPointStatus !== 'loaded',
+          validator: this.checkBackupPoint,
+          onChange: (backupPoint) => this.updateContext({ backupPoint }),
+          extra: this.backupPointExtra,
         },
         {
           name: 'labels',

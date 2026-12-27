@@ -3,6 +3,7 @@ import React from 'react';
 import ReactDOM from 'react-dom';
 import { act } from 'react-dom/test-utils';
 import { Form, Select } from 'antd';
+import request from 'utils/request';
 import Cluster from './Cluster';
 
 jest.mock('mobx-react', () => ({ observer: (component) => component }));
@@ -11,6 +12,7 @@ jest.mock('components/Form', () => {
   return class BaseForm extends ReactModule.Component {};
 });
 jest.mock('stores', () => ({ rootStore: {} }));
+jest.mock('utils/request', () => ({ get: jest.fn() }));
 
 const registryField = (offline, registries = []) => {
   const form = new Cluster({ context: { offline } });
@@ -51,6 +53,7 @@ const validate = async (field, value) => {
 };
 
 beforeEach(() => {
+  request.get.mockReset();
   global.t = (value) => value;
   window.matchMedia = () => ({
     matches: false,
@@ -181,4 +184,85 @@ it('selects the platform default without replacing an existing source', async ()
   form.updateFormValue.mockClear();
   await form.loadCreationMetadata();
   expect(form.updateFormValue).not.toHaveBeenCalled();
+});
+
+function backupForm(selection) {
+  const form = new Cluster({ context: { backupPoint: selection } });
+  form.state = {};
+  form.setState = jest.fn((changes) => Object.assign(form.state, changes));
+  form.backupPointStore = {
+    list: { data: [{ name: 'list-page-cache' }] },
+    getListUrl: () => 'api/core.kubeclipper.io/v1/backuppoints',
+    getListData: (result, mapper) => (result.items || []).map(mapper),
+  };
+  return form;
+}
+
+it('keeps optional backup configuration usable after a read failure and verifies a selection after retry', async () => {
+  request.get
+    .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    .mockResolvedValueOnce({ items: [{ metadata: { name: 'space' } }] });
+  const form = backupForm('space');
+  await form.loadBackupPoints();
+  expect(form.state.backupPointStatus).toBe('error');
+  await expect(form.checkBackupPoint(null, undefined)).resolves.toBeUndefined();
+  await expect(form.checkBackupPoint(null, 'space')).rejects.toBe(
+    'The selected backup space must be verified before continuing.'
+  );
+  await form.loadBackupPoints();
+  await expect(form.checkBackupPoint(null, 'space')).resolves.toBeUndefined();
+  expect(form.getBackupPointOptions.map(({ value }) => value)).toEqual([
+    'space',
+  ]);
+  expect(form.backupPointStore.list.data).toEqual([
+    { name: 'list-page-cache' },
+  ]);
+});
+
+it('distinguishes an empty backup list from a forbidden request', async () => {
+  request.get
+    .mockRejectedValueOnce({ status: 403 })
+    .mockResolvedValueOnce({ items: null });
+  const form = backupForm('space');
+  await form.loadBackupPoints();
+  expect(form.state.backupPointStatus).toBe('forbidden');
+  await form.loadBackupPoints();
+  expect(form.state.backupPointStatus).toBe('loaded');
+  expect(form.getBackupPointOptions).toEqual([]);
+  await expect(form.checkBackupPoint(null, 'space')).rejects.toBe(
+    'The selected backup space no longer exists. Select another backup space.'
+  );
+});
+
+it('ignores a superseded or abandoned backup read even when it settles after abort', async () => {
+  let finishOld;
+  let failAbandoned;
+  request.get
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishOld = resolve;
+        })
+    )
+    .mockResolvedValueOnce({ items: [{ metadata: { name: 'new' } }] })
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve, reject) => {
+          failAbandoned = reject;
+        })
+    );
+  const form = backupForm('new');
+  const oldRequest = form.loadBackupPoints();
+  await form.loadBackupPoints();
+  expect(request.get.mock.calls[0][2].signal.aborted).toBe(true);
+  finishOld({ items: [{ metadata: { name: 'old' } }] });
+  await oldRequest;
+  expect(form.getBackupPointOptions.map(({ value }) => value)).toEqual(['new']);
+  const activeRequest = form.loadBackupPoints();
+  form.unMountActions();
+  expect(request.get.mock.calls[2][2].signal.aborted).toBe(true);
+  const updates = form.setState.mock.calls.length;
+  failAbandoned(new TypeError('Failed to fetch'));
+  await activeRequest;
+  expect(form.setState.mock.calls.length).toBe(updates);
 });

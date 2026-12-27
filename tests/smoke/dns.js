@@ -77,7 +77,8 @@ function fixture(core, config) {
     }
 
     if (!target) return reply({ code: 404, message: 'Object not found' }, 404);
-    if (requestedVersion !== version(target)) return changed(name);
+    if (target.spec.deleteRequested || requestedVersion !== version(target))
+      return changed(name);
     if (!host && method === 'DELETE') {
       if (domainDeleteConflict) {
         domainDeleteConflict = false;
@@ -89,12 +90,16 @@ function fixture(core, config) {
         replacement.spec = {
           ...target.spec,
           description: 'Replacement DNS domain',
+          records: { api: record('api', '192.0.2.88') },
         };
+        replacement.status = { count: 1 };
         advance(replacement);
         return changed(name);
       }
-      domains.delete(name);
-      return { status: 204 };
+      target.spec.deleteRequested = true;
+      delete target.spec.clusterUIDs;
+      advance(target);
+      return { status: 202 };
     }
 
     const records = target.spec.records;
@@ -122,6 +127,12 @@ function fixture(core, config) {
       advance(target);
       return changed(name);
     }
+    if (method === 'PUT' && handle.replaceOnEdit) {
+      handle.replaceOnEdit = false;
+      target.metadata.uid = 'edited-domain-replacement';
+      advance(target);
+      return changed(name);
+    }
     if (method === 'PUT') {
       advance(target);
       records[host].parseRecord = body.addresses;
@@ -146,6 +157,10 @@ function fixture(core, config) {
     permissions: ['manage'],
     reads: 0,
     writes,
+    finishDelete(name) {
+      assert.equal(domains.get(name).spec.deleteRequested, true);
+      domains.delete(name);
+    },
   });
   return handle;
 }
@@ -303,6 +318,26 @@ async function exercise(context, page, origin, fixtureState) {
   await write('DELETE', 204);
   await row('192.0.2.99').waitFor({ state: 'hidden' });
 
+  await row('192.0.2.20')
+    .getByRole('button', { name: 'Edit DNS record' })
+    .click();
+  await ip.fill('192.0.2.22');
+  const beforeReplacement = fixtureState.writes.length;
+  fixtureState.replaceOnEdit = true;
+  await write('PUT', 409);
+  await reload.waitFor();
+  assert.equal(await submit.isDisabled(), true);
+  await reload.click();
+  await modal.waitFor({ state: 'hidden' });
+  await page
+    .getByText(
+      'The original DNS object is no longer editable. Open it again to continue.'
+    )
+    .waitFor();
+  await row('192.0.2.20').waitFor();
+  assert.equal(await row('192.0.2.22').count(), 0);
+  assert.equal(fixtureState.writes.length, beforeReplacement + 1);
+
   await page.goto(`${origin}/cluster/dns`);
   await row(draftName)
     .getByRole('button', { name: 'Delete DNS domain' })
@@ -314,7 +349,35 @@ async function exercise(context, page, origin, fixtureState) {
   await row(draftName)
     .getByRole('button', { name: 'Delete DNS domain' })
     .click();
-  await write('DELETE', 204);
+  await write('DELETE', 202);
+  await modal.waitFor({ state: 'hidden' });
+  await row(draftName).getByText('DNS domain is being deleted').waitFor();
+  assert.equal(
+    await row(draftName)
+      .getByRole('button', { name: 'Delete DNS domain' })
+      .count(),
+    0
+  );
+  const writesBeforeCleanup = fixtureState.writes.length;
+  await row(draftName).getByRole('link', { name: draftName }).click();
+  await page.getByText('DNS domain is being deleted').waitFor();
+  await row('192.0.2.88').waitFor();
+  for (const action of [
+    'DNS sync settings',
+    'Add DNS record',
+    'Edit DNS record',
+    'Delete DNS record',
+  ]) {
+    assert.equal(await button(action).count(), 0);
+  }
+  await shot('dns-domain-deleting');
+  assert.equal(fixtureState.writes.length, writesBeforeCleanup);
+  fixtureState.finishDelete(draftName);
+  await page
+    .locator('.ant-card-head')
+    .getByRole('link', { name: 'DNS Management' })
+    .click();
+  await row(originalName).waitFor();
   await row(draftName).waitFor({ state: 'hidden' });
 
   await page.goto(`${origin}/cluster/dns/restricted.test`);
