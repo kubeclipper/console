@@ -117,7 +117,15 @@ export default class Cluster extends BaseForm {
         result,
         ({ metadata: { name } }) => ({ value: name, label: name })
       );
-      this.setState({ backupPointStatus: 'loaded', backupPointOptions });
+      this.setState({ backupPointStatus: 'loaded', backupPointOptions }, () => {
+        if (signal.aborted) return;
+        const form = this.formRef.current;
+        if (form?.getFieldError('backupPoint').length) {
+          form.validateFields(['backupPoint']).catch(() => {
+            // Ant Design displays the current validation error on the field.
+          });
+        }
+      });
     } catch (error) {
       if (!signal.aborted) {
         this.setState({
@@ -262,26 +270,28 @@ export default class Cluster extends BaseForm {
     const { backupPointStatus } = this.state;
     const { backupPoint } = this.props.context;
     const canRetry = backupPointStatus === 'error';
-    let message;
-    if (canRetry) {
-      message = t('Unable to load backup spaces.');
-    } else if (backupPointStatus === 'forbidden') {
-      message = t('You do not have permission to view backup spaces.');
-    } else if (backupPointStatus === 'loaded') {
-      message = this.backupPointValidationMessage(backupPoint);
-    }
-    return message ? (
+    const forbidden = backupPointStatus === 'forbidden';
+    const missing =
+      backupPointStatus === 'loaded' &&
+      this.backupPointValidationMessage(backupPoint);
+    if (!canRetry && !forbidden && !missing) return null;
+
+    return (
       <span>
-        {message}{' '}
         {canRetry && (
-          <a onClick={() => this.loadBackupPoints()}>{t('Retry')}</a>
+          <>
+            {t('Unable to load backup spaces.')}{' '}
+            <a onClick={() => this.loadBackupPoints()}>{t('Retry')}</a>{' '}
+          </>
         )}
-        {canRetry && backupPoint && ' '}
+        {forbidden && (
+          <>{t('You do not have permission to view backup spaces.')} </>
+        )}
         {backupPoint && (
           <a onClick={this.clearBackupPoint}>{t('Clear backup space')}</a>
         )}
       </span>
-    ) : null;
+    );
   }
 
   get registryOptions() {

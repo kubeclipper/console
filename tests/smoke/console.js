@@ -5,6 +5,7 @@ const path = require('node:path');
 const { chromium } = require('playwright');
 
 const dns = require('./dns');
+const exerciseBackupSpace = require('./backup-space');
 
 const dist = path.resolve(
   process.env.CONSOLE_SMOKE_DIST || path.join(__dirname, '../../dist')
@@ -262,6 +263,13 @@ async function exercise(browser, origin, dnsFixture) {
   await page.locator('[data-action=step-confirm]:enabled').waitFor();
   assert.ok(preflightCount > 0);
   process.stdout.write('Cluster wizard accepted the preflight\n');
+
+  await exerciseBackupSpace(page, {
+    origin,
+    core,
+    nodeName,
+    confirmation: { schemaVersion: 'v1', planDigest, warningDigest },
+  });
 
   await page.goto(`${origin}/cluster`);
   await page.getByText(clusterName, { exact: true }).first().waitFor();

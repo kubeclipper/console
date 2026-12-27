@@ -266,3 +266,32 @@ it('ignores a superseded or abandoned backup read even when it settles after abo
   await activeRequest;
   expect(form.setState.mock.calls.length).toBe(updates);
 });
+
+it('revalidates only an already invalid backup field after the current list is applied', async () => {
+  request.get.mockResolvedValue({ items: [{ metadata: { name: 'space' } }] });
+  const form = backupForm('space');
+  const callbacks = [];
+  const getFieldError = jest.fn().mockReturnValue([]);
+  const validateFields = jest.fn().mockResolvedValue();
+  form.formRef = { current: { getFieldError, validateFields } };
+  form.setState.mockImplementation((changes, callback) => {
+    Object.assign(form.state, changes);
+    if (callback) callbacks.push(callback);
+  });
+
+  await form.loadBackupPoints();
+  expect(getFieldError).not.toHaveBeenCalled();
+  callbacks.shift()();
+  expect(getFieldError).toHaveBeenCalledWith('backupPoint');
+  expect(validateFields).not.toHaveBeenCalled();
+
+  getFieldError.mockReturnValue(['Previous validation error']);
+  await form.loadBackupPoints();
+  await form.loadBackupPoints();
+  callbacks.shift()(); // The previous read has been superseded.
+  expect(validateFields).not.toHaveBeenCalled();
+  expect(form.state.backupPointStatus).toBe('loaded');
+  callbacks.shift()();
+  expect(validateFields).toHaveBeenCalledTimes(1);
+  expect(validateFields).toHaveBeenCalledWith(['backupPoint']);
+});
